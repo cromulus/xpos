@@ -1,5 +1,14 @@
 # Mule City XPOS release notes
 
+## mule-v2.10.1-mc69 (contains mc68)
+
+mc68 + `fix/pay-ng-submitted-draft` (`d2ebf9c`, the commit mulecity-full main
+pinned on 2026-12-22 for the pay_ng adoption). Pinned by mulecity-full
+`lane/pay-balance-draft` (MuleCity-iln4).
+
+- Pay by Card reuses a card draft that pay_ng already submitted instead of
+  making a second sale (`d2ebf9c`).
+
 ## mule-v2.10.1-mc68 (contains mc67)
 
 Tag on mule-bill-preview: mc67 + `fix/pay-balance-draft` (MuleCity-iln4).
