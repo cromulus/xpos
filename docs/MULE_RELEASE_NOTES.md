@@ -1,5 +1,15 @@
 # Mule City XPOS release notes
 
+## mule-v2.10.1-mc68 (contains mc67)
+
+Tag on mule-bill-preview: mc67 + `fix/pay-balance-draft` (MuleCity-iln4).
+Pinned by mulecity-full `lane/pay-balance-draft`, whose Mule app lets an
+unsubmitted till draft hold the Pay balance line (submit is still refused).
+
+- A reopened draft brings back its Pay balance: the Pay balance row becomes
+  the cart's Pay balance again instead of a goods line, in both load paths and
+  in the Offline panel's Load to Cart (`168b5a9`).
+
 ## mule-v2.10.1-mc67 (contains mc66)
 
 Tag on `6be2753` (mule-bill-preview: mc66 + mule-counter-checks + mix v2 till
