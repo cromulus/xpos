@@ -305,7 +305,9 @@ def save_card_draft(data: str | dict) -> dict:
 
 	if data.get("name") and frappe.db.exists(doctype, data["name"]):
 		draft = frappe.get_doc(doctype, data["name"])
-		if draft.docstatus == 1 and draft.get("payment_transaction"):
+		if draft.docstatus == 1 and draft.get(
+			"png_payment_transaction" if site_hooks.payment_terminal_app() == "pay_ng" else "payment_transaction"
+		):
 			draft.check_permission("read")
 			return {**_build_invoice_response(draft), "doctype": doctype, "submitted": True}
 		if draft.docstatus == 0 and active_request(doctype, draft.name):

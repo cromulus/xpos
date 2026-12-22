@@ -11,7 +11,7 @@ write-off or change, and only cash beside the card.
 """
 
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import frappe
 
@@ -264,3 +264,29 @@ class TestTheRegistersReaderPicksTheCardMode(unittest.TestCase):
 
 		self.assertEqual(card_terminal.terminal_mode(Settings()), "Square Card")
 		self.assertIsNone(card_terminal.terminal_mode(object()))
+
+
+class TestSubmittedCardDraftReuse(unittest.TestCase):
+	def test_named_submitted_sale_reuses_the_selected_providers_capture(self):
+		for app, field in (("pay_ng", "png_payment_transaction"), ("payments", "payment_transaction")):
+			with self.subTest(app=app):
+				draft = Mock(docstatus=1)
+				draft.get.side_effect = lambda key: "CAPTURE-1" if key == field else None
+				with (
+					patch.object(card_terminal, "check_may_sell"),
+					patch.object(frappe, "get_cached_doc", return_value=Doc(company="Mule", warehouse="Stores")),
+					patch.object(card_terminal, "card_modes", return_value=["Stripe Card"]),
+					patch.object(card_terminal, "get_invoice_type", return_value="Sales Invoice"),
+					patch.object(card_terminal, "find_invoice_by_local_id", return_value=None),
+					patch.object(frappe, "db", Mock(exists=Mock(return_value=True))),
+					patch.object(frappe, "get_doc", return_value=draft),
+					patch.object(site_hooks, "payment_terminal_app", return_value=app),
+					patch.object(card_terminal, "_build_invoice_response", return_value={"name": "SINV-1"}),
+					patch.object(card_terminal, "_build_invoice_doc") as build,
+				):
+					result = card_terminal.save_card_draft({"name": "SINV-1", "pos_profile": "Counter"})
+				self.assertEqual(result, {"name": "SINV-1", "doctype": "Sales Invoice", "submitted": True})
+				draft.check_permission.assert_called_once_with("read")
+				build.assert_not_called()
+				draft.save.assert_not_called()
+				draft.insert.assert_not_called()
