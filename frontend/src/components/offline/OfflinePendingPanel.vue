@@ -237,6 +237,8 @@ async function loadToCart(inv: (typeof offlineStore.pendingInvoices)[number]) {
 				batch_no?: string;
 			}>;
 		};
+		// A parked Pay balance is told apart by the site's item (MuleCity-iln4).
+		await cartStore.loadPayBalanceSettings();
 		cartStore.loadFromInvoice({
 			customer: data.customer,
 			customer_name: data.customer_name || data.customer,

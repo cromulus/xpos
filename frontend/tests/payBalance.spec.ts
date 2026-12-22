@@ -17,6 +17,12 @@ import { createPinia, setActivePinia } from "pinia";
 const state = vi.hoisted(() => ({ online: true, call: vi.fn(), settle: true }));
 
 vi.mock("@/services/api", () => ({ call: state.call, isNetworkError: () => false, showSuccess: vi.fn(), showError: vi.fn(), showInfo: vi.fn() }));
+// The till's item cache (IndexedDB) is not in jsdom: a reopened line's stock reads as unknown.
+vi.mock("@/services/dbBridge", async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	getCachedItemByCode: vi.fn(async () => null),
+	getCachedStockForItem: vi.fn(async () => null),
+}));
 vi.mock("@/utils", async (importOriginal) => ({ ...(await importOriginal<object>()), isOnline: () => state.online }));
 vi.mock("@/stores/posStore", () => ({
 	usePosStore: vi.fn(() => ({
@@ -140,5 +146,50 @@ describe("Pay balance is refused with the reason", () => {
 			total: 50, cash: 0, nonCashLegs: [], foreignTender: false,
 		});
 		expect(reason).toMatch(/balance payment is not taken on the card reader/);
+	});
+});
+
+describe("a parked cart keeps its Pay balance (Bill 2026-12-22, MuleCity-iln4)", () => {
+	const PARKED = {
+		name: "ACC-SINV-2026-00042",
+		modified: "2026-12-22 10:00:00",
+		customer: "MC-CUST-4112",
+		customer_name: "Albert Adkins",
+		items: [
+			{ item_code: "FEED-50", item_name: "Layer feed 50 lb", qty: 2, rate: 18, price_list_rate: 18, uom: "Bag", stock_uom: "Bag" },
+			{ item_code: "MC-ITEM-PAYBAL", item_name: "Pay balance", qty: 1, rate: 30, price_list_rate: 30, uom: "Nos", stock_uom: "Nos" },
+		],
+	};
+
+	it("Save as draft sends the payment as a line; reopened, it is the Pay balance again, not goods", async () => {
+		const cart = await counter();
+		cart.items.push({ ...FEED } as never);
+		cart.setPayBalance(30);
+		expect(cart.getInvoiceData("Mule City Counter", "SHIFT-1").items.map((l) => l.item_code)).toEqual(["FEED-50", "MC-ITEM-PAYBAL"]);
+
+		setActivePinia(createPinia());
+		const reopened = useCartStore();
+		state.call.mockImplementation(async (method: string) => {
+			if (method.endsWith("get_pay_balance_settings")) return SETTINGS;
+			if (method.endsWith("get_invoice_details")) return PARKED;
+			throw new Error(`unexpected ${method}`);
+		});
+		expect(await reopened.loadDraftInvoice(PARKED.name)).toBe(true);
+		expect(reopened.items.map((line) => line.item_code)).toEqual(["FEED-50"]);
+		expect(reopened.hasPayBalance).toBe(true);
+		expect(reopened.payBalanceAmount).toBe(30);
+		// $36 of feed + 6.75% tax, plus $30 on account.
+		expect(reopened.grandTotal).toBe(68.43);
+		// Pay sends the draft's name and one Pay balance line: the site pays it and the draft is the ticket.
+		const sent = reopened.getInvoiceData("Mule City Counter", "SHIFT-1");
+		expect(sent.name).toBe(PARKED.name);
+		expect(sent.items.map((l) => [l.item_code, l.rate])).toEqual([["FEED-50", 18], ["MC-ITEM-PAYBAL", 30]]);
+	});
+
+	it("a draft parked on this till (offline) loads to the cart with its Pay balance", async () => {
+		const cart = await counter();
+		cart.loadFromInvoice({ customer: PARKED.customer, customer_name: PARKED.customer_name, items: PARKED.items as never });
+		expect(cart.items.map((line) => line.item_code)).toEqual(["FEED-50"]);
+		expect(cart.payBalanceAmount).toBe(30);
 	});
 });

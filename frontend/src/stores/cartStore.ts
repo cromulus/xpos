@@ -2187,6 +2187,9 @@ export const useCartStore = defineStore("cart", () => {
 				};
 			}
 
+			// A parked Pay balance comes back as the cart's Pay balance, not a goods line
+			// (MuleCity-iln4): the site's item code is needed to tell it apart.
+			await loadPayBalanceSettings();
 			if (result.items && Array.isArray(result.items)) {
 				const posStore = usePosStore();
 				const warehouse = posStore.warehouse || "";
@@ -2197,7 +2200,7 @@ export const useCartStore = defineStore("cart", () => {
 					itemStore.items.map((i: POSItem) => [i.item_code, i.actual_qty ?? 0]),
 				);
 
-				for (const item of result.items) {
+				for (const item of restorePayBalance(result.items as any[])) {
 					let actualQty: number = inMemoryMap.get(item.item_code) ?? -1;
 
 					if (actualQty < 0) {
@@ -2307,7 +2310,7 @@ export const useCartStore = defineStore("cart", () => {
 	};
 
 	function pushInvoiceLines(lines: InvoiceLine[]): void {
-		for (const item of lines) {
+		for (const item of restorePayBalance(lines)) {
 			items.value.push({
                 ...orderLineFields(item),
 				uid: nextRowId(),
@@ -2807,6 +2810,28 @@ export const useCartStore = defineStore("cart", () => {
 
 	function clearPayBalance(): void {
 		payBalance.value = null;
+	}
+
+	/**
+	 * A saved cart's lines without its Pay balance lines, which become the cart's
+	 * Pay balance again (a parked cart, Bill 2026-12-22, MuleCity-iln4). Save as
+	 * draft keeps the payment as a line; reopened, it is the Pay balance, so Pay
+	 * posts it as a Payment Entry and it is never rung up as goods.
+	 */
+	function restorePayBalance<T extends { item_code: string; qty?: number; rate?: number; price_list_rate?: number }>(
+		lines: T[],
+	): T[] {
+		const rest: T[] = [];
+		let amount = 0;
+		for (const line of lines || []) {
+			if (!isPayBalanceCode(line.item_code)) {
+				rest.push(line);
+				continue;
+			}
+			amount += (Number(line.qty) || 1) * (Number(line.price_list_rate || line.rate) || 0);
+		}
+		if (amount > 0) setPayBalance(amount + (payBalance.value?.amount || 0));
+		return rest;
 	}
 
 	/** The line the site's checkout receives (qty 1 at the amount, the site's item). */
