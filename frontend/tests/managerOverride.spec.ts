@@ -9,6 +9,9 @@
  *   approval. The PIN goes to the site in that one request, as override_pwd,
  *   never inside the cart (which the till queues on disk), and the box is empty
  *   again after every try.
+ * - Bill 2026-12-23: every override carries a typed reason ("pays Friday"),
+ *   required, at most 100 characters, kept on the sale by the site (the
+ *   ar_credit_control ``reason`` argument). A wrong PIN keeps the reason typed.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount } from "@vue/test-utils";
@@ -52,7 +55,7 @@ describe("a refused charge at the till", () => {
 		expect(isOverrideAnswer({ status: 417, excType: "ValidationError", message: "x" })).toBe(false);
 	});
 
-	it("shows the message and asks a manager with a PIN for name and PIN", async () => {
+	it("shows the message and asks a manager with a PIN for name, PIN and reason", async () => {
 		const wrapper = mount(ManagerOverride, { props: { message: MESSAGE } });
 		expect(wrapper.get('[data-testid="charge-refusal-message"]').text()).toBe(MESSAGE);
 		await wrapper.get('[data-testid="manager-override"]').trigger("click");
@@ -63,10 +66,37 @@ describe("a refused charge at the till", () => {
 		const pin = wrapper.get('[data-testid="manager-override-pin"]');
 		expect(pin.attributes("type")).toBe("password");
 		expect(pin.attributes("autocomplete")).toBe("off");
+		const reason = wrapper.get('[data-testid="manager-override-reason"]');
+		expect(reason.attributes("maxlength")).toBe("100");
 		await pin.setValue("482913");
+		await reason.setValue("  pays\tFriday  ");
 		await wrapper.get("form").trigger("submit");
-		expect(wrapper.emitted("approve")).toEqual([[{ approver: "ben@mulecity.com", pin: "482913" }]]);
+		// One line, trimmed, as the site stores it.
+		expect(wrapper.emitted("approve")).toEqual([
+			[{ approver: "ben@mulecity.com", pin: "482913", reason: "pays Friday" }],
+		]);
 		expect((pin.element as HTMLInputElement).value).toBe("");
+		// A wrong PIN means another try: the reason stays typed.
+		expect((reason.element as HTMLInputElement).value).toBe("  pays\tFriday  ");
+	});
+
+	it("negative: no reason, no override (a blank reason never costs a PIN try)", async () => {
+		const wrapper = mount(ManagerOverride, { props: { message: MESSAGE } });
+		await wrapper.get('[data-testid="manager-override"]').trigger("click");
+		await flushPromises();
+		const approve = wrapper.get('[data-testid="manager-override-approve"]');
+		await wrapper.get('[data-testid="manager-override-pin"]').setValue("482913");
+		expect(approve.attributes("disabled")).toBeDefined();
+		await wrapper.get('[data-testid="manager-override-reason"]').setValue("   ");
+		expect(approve.attributes("disabled")).toBeDefined();
+		await wrapper.get("form").trigger("submit");
+		expect(wrapper.emitted("approve")).toBeUndefined();
+		// The PIN is not spent either: still typed for when the reason is.
+		expect((wrapper.get('[data-testid="manager-override-pin"]').element as HTMLInputElement).value).toBe(
+			"482913",
+		);
+		await wrapper.get('[data-testid="manager-override-reason"]').setValue("co-op order");
+		expect(approve.attributes("disabled")).toBeUndefined();
 	});
 
 	it("negative: no manager has a PIN yet", async () => {
@@ -80,20 +110,26 @@ describe("a refused charge at the till", () => {
 		);
 	});
 
-	it("pays the same cart again with the PIN as its own argument, never inside the cart", async () => {
+	it("pays the same cart again with the PIN and reason as their own arguments, never inside the cart", async () => {
 		const cart = { customer: "Steve Smith", local_id: "inv_1", items: [] } as unknown as InvoiceData;
-		await payWithOverride(cart, "ben@mulecity.com", "482913");
+		await payWithOverride(cart, "ben@mulecity.com", "482913", "pays Friday");
 		const [method, args, , options] = mockedCall.mock.calls[0];
 		expect(method).toBe("mulecity_erpnext.credit_override.till_sale_with_override");
 		expect(args).toEqual({
 			data: JSON.stringify(cart),
 			approver: "ben@mulecity.com",
 			override_pwd: "482913",
+			reason: "pays Friday",
 			mix: 0,
 		});
 		expect(String((args as Record<string, unknown>).data)).not.toContain("482913");
+		expect(String((args as Record<string, unknown>).data)).not.toContain("pays Friday");
 		expect(options?.answers).toBe(isOverrideAnswer);
 		expect(cart).not.toHaveProperty("override_pwd");
+		expect(cart).not.toHaveProperty("reason");
+		// A cart with custom mixes goes through the same method with mix on.
+		await payWithOverride(cart, "ben@mulecity.com", "482913", "pays Friday", true);
+		expect(mockedCall.mock.calls[1][1]).toMatchObject({ reason: "pays Friday", mix: 1 });
 	});
 
 	it("negative: a failed override call never keeps the PIN in the till's error log", () => {
