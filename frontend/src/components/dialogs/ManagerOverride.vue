@@ -2,25 +2,28 @@
 	A charge the site refused (over the credit limit, or past due), and the
 	manager override (Mule City, MuleCity-zstm.13). The clerk sees the site's
 	message: who, how much, and that a manager can override. "Manager override"
-	asks Ben or Matt for their name and PIN; the parent pays the same cart again
-	with them (services/chargeOverride). The PIN lives only in this box and is
-	cleared after every try.
+	asks Ben or Matt for their name, PIN and the reason (required, kept on the
+	sale; Bill 2026-12-23); the parent pays the same cart again with them
+	(services/chargeOverride). The PIN lives only in this box and is cleared
+	after every try; the reason stays for the next try.
 -->
 <script setup lang="ts">
-import { nextTick, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { __ } from "@/lib/translate";
-import { listApprovers, type OverrideApprover } from "@/services/chargeOverride";
+import { cleanReason, listApprovers, MAX_REASON, type OverrideApprover } from "@/services/chargeOverride";
 import { extractErrorMessage } from "@/utils";
 
 const props = defineProps<{ message: string; busy?: boolean; error?: string }>();
-const emit = defineEmits<{ approve: [{ approver: string; pin: string }] }>();
+const emit = defineEmits<{ approve: [{ approver: string; pin: string; reason: string }] }>();
 
 const open = ref(false);
 const approvers = ref<OverrideApprover[]>([]);
 const approver = ref("");
 const pin = ref("");
+const reason = ref("");
+const typedReason = computed(() => cleanReason(reason.value));
 const loadError = ref("");
 const pinInput = ref<InstanceType<typeof Input> | null>(null);
 
@@ -43,10 +46,10 @@ async function start() {
 }
 
 function approve() {
-	if (!approver.value || !pin.value || props.busy) return;
+	if (!approver.value || !pin.value || !typedReason.value || props.busy) return;
 	const typed = pin.value;
 	pin.value = "";
-	emit("approve", { approver: approver.value, pin: typed });
+	emit("approve", { approver: approver.value, pin: typed, reason: typedReason.value });
 }
 </script>
 
@@ -103,10 +106,23 @@ function approve() {
 					data-testid="manager-override-pin"
 				/>
 			</label>
+			<label class="text-xs space-y-1 basis-full">
+				<span class="block font-semibold text-muted-foreground uppercase tracking-wider">{{
+					__("Reason")
+				}}</span>
+				<Input
+					v-model="reason"
+					type="text"
+					autocomplete="off"
+					:maxlength="MAX_REASON"
+					:placeholder="__('Why let this charge through? Kept on the sale.')"
+					data-testid="manager-override-reason"
+				/>
+			</label>
 			<Button
 				type="submit"
 				size="sm"
-				:disabled="busy || !approver || !pin"
+				:disabled="busy || !approver || !pin || !typedReason"
 				data-testid="manager-override-approve"
 			>
 				{{ __("Approve and save") }}

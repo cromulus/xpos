@@ -1858,11 +1858,11 @@ const chargeRefusal = ref<{ message: string; invoiceData: InvoiceData; withPrint
 const overrideError = ref("");
 
 /**
- * Ben or Matt typed their PIN: pay the same cart again under their approval.
- * The site checks the PIN and posts the sale in one request; the PIN is not
- * kept anywhere on the till.
+ * Ben or Matt typed their PIN and the reason: pay the same cart again under
+ * their approval. The site checks both and posts the sale in one request; the
+ * PIN is not kept anywhere on the till.
  */
-async function approveOverride({ approver, pin }: { approver: string; pin: string }) {
+async function approveOverride({ approver, pin, reason }: { approver: string; pin: string; reason: string }) {
 	const refused = chargeRefusal.value;
 	if (!refused || isSubmitting.value) return;
 	isSubmitting.value = true;
@@ -1870,7 +1870,13 @@ async function approveOverride({ approver, pin }: { approver: string; pin: strin
 	overrideError.value = "";
 	try {
 		if (refused.mix) {
-			const result = await payWithOverride<CounterCheckoutResult>(refused.invoiceData, approver, pin, true);
+			const result = await payWithOverride<CounterCheckoutResult>(
+				refused.invoiceData,
+				approver,
+				pin,
+				reason,
+				true,
+			);
 			chargeRefusal.value = null;
 			await finishMixOrder(result, refused.withPrint);
 			return;
@@ -1878,7 +1884,7 @@ async function approveOverride({ approver, pin }: { approver: string; pin: strin
 		const result = await submitDurableInvoice(
 			refused.invoiceData,
 			cartStore.getReceiptSnapshot("", receiptCashier.value),
-			() => payWithOverride<CreateInvoiceResult>(refused.invoiceData, approver, pin),
+			() => payWithOverride<CreateInvoiceResult>(refused.invoiceData, approver, pin, reason),
 		);
 		chargeRefusal.value = null;
 		await finishSale(result, refused.withPrint);
