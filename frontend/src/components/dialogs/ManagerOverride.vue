@@ -118,6 +118,13 @@ function approve() {
 					:placeholder="__('Why let this charge through? Kept on the sale.')"
 					data-testid="manager-override-reason"
 				/>
+				<!-- The box stops at the limit, so a longer pasted reason is cut off: say so. -->
+				<span
+					v-if="reason.length >= MAX_REASON"
+					class="block text-amber-800 dark:text-amber-300"
+					data-testid="manager-override-reason-limit"
+					>{{ __("Keep the reason to {0} characters.", [MAX_REASON]) }}</span
+				>
 			</label>
 			<Button
 				type="submit"
