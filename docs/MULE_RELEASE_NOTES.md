@@ -1,5 +1,21 @@
 # Mule City XPOS release notes
 
+## mule-v2.10.1-mc70 (contains mc69)
+
+mc69 + #2 + the naming-series fix. Pinned by Gaston Sealey (ERPNext #259).
+
+- A manager override needs a typed reason (required, one line, at most 100
+  characters), sent to the site's `charge_override.sale` as `reason`
+  (ar_credit_control 0.0.2+, shared-erpnext-improvements #37). A site whose
+  method takes no `reason` ignores it (#2).
+- XPOS no longer ships a Property Setter for Sales Invoice `naming_series`
+  options. It set stock ERPNext's own `ACC-SINV-.YYYY.-` list, but synced on
+  every migrate it replaced a site's own series (Gaston Sealey's
+  `INV-.YY.-.####`). A site that never set a series keeps the same numbering.
+  An existing site keeps the Property Setter record migrate already wrote; a
+  site that wants its own series sets it once more (Gaston Sealey's
+  install_config does on every run).
+
 ## mule-v2.10.1-mc69 (contains mc68)
 
 mc68 + `fix/pay-ng-submitted-draft` (`d2ebf9c`, the commit mulecity-full main
