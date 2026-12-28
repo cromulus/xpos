@@ -1,5 +1,21 @@
 # Mule City XPOS release notes
 
+## mule-v2.10.1-mc71 (contains mc70)
+
+mc70 + `fix/counter-credit-receipts` (`5576e32`..`4ce1dbf`, MuleCity-tn49).
+Pinned by mulecity-full `lane/counter-credit-receipts`.
+
+- A tender can carry a till label from the site (boot map); Mule City shows its
+  card-machine mode "Credit Card" as **Credit** on Pay, split payments, Order
+  History, open/close till and Receive on Account. The saved Mode of Payment
+  is unchanged.
+- A sale paid with a mode the site marks "print a store copy" prints the
+  customer copy and a store copy; Order History offers both, customer only or
+  store only. The network-print endpoint passes `xpos_` print settings through
+  and flags the render as a print job, so an emailed or downloaded copy stays
+  customer-only. A sale saved offline prints the store copy too.
+- A return's "Credit on account" refund choice now reads "Leave on account".
+
 ## mule-v2.10.1-mc70 (contains mc69)
 
 mc69 + #2 + the naming-series fix. Pinned by Gaston Sealey (ERPNext #259).
