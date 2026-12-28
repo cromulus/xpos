@@ -854,6 +854,8 @@ export interface ReceiptSnapshotTax {
 export interface ReceiptSnapshotPayment {
 	mode_of_payment: string;
 	amount: number;
+	/** A check's number (the till's Pay box), for the store copy's "Paid by Check #N". */
+	reference_no?: string;
 	currency?: string;
 	native_amount?: number;
 	exchange_rate?: number;

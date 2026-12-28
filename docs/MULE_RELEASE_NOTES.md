@@ -1,5 +1,23 @@
 # Mule City XPOS release notes
 
+## mule-v2.10.1-mc72 (contains mc71)
+
+mc71 + `lane/store-copy-every-tender` (MuleCity-kqqk). Pinned by mulecity-full
+`lane/store-copy-every-tender`.
+
+- The store copy is tender-neutral: "Store copy — keep in the store" (was
+  "Store copy — keep with the card slip"; `CARD_STORE_COPY` still exports, now
+  equal to `STORE_COPY`). It says how the sale was paid, a line a store-copy
+  tender, by the till's label: "Paid by Cash: $20.00", "Paid by Check #1042:
+  $22.10", "Paid by Credit: $42.10 · keep with the card slip". Cash less the
+  change given. The site lists the card-machine modes in the boot map's new
+  `card_slip_modes`; only their line names the card slip.
+- Mule City now flags Cash and Check as store-copy tenders too (site side), so
+  a cash or check sale saved offline prints both copies and Order History offers
+  either; the card reader (Stripe / Square Card) stays customer-only.
+- The offline receipt's check row carries the check's number
+  (`ReceiptSnapshotPayment.reference_no`).
+
 ## mule-v2.10.1-mc71 (contains mc70)
 
 mc70 + `fix/counter-credit-receipts` (`5576e32`..`4ce1dbf`, MuleCity-tn49).

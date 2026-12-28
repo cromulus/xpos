@@ -6,8 +6,9 @@
  * print format, restyled in MuleCity-kht3): the compact letterhead, then Customer, Delivery,
  * Notes, Items and "Totals & payment", and "Thank you for your business!". One copy, the
  * customer's, laid out as the top half of a Letter sheet like the Ticket's copies; a sale
- * paid on the card machine adds the store copy on its own sheet, as the Ticket does
- * (MuleCity-tn49). A charge is never saved offline, so its signed store copy never prints here.
+ * paid with a store-copy tender (Cash, Check, Credit: the site's `store_copy_modes`) adds the
+ * store copy on its own sheet, as the Ticket does, saying how it was paid (MuleCity-tn49,
+ * MuleCity-kqqk). A charge is never saved offline, so its signed store copy never prints here.
  *
  * Self-contained: all CSS is inline (RECEIPT_CSS), the logo is a data URI cached online
  * (services/printBrand.ts) and dates and money use the site's formats cached from the boot
@@ -21,7 +22,7 @@ import { formatQty } from "@/utils/numberFormat";
 import { formatLocalDate } from "@/utils/localDate";
 import { formatSiteDate, formatSiteTime, normalizeSiteLocale, siteLocale, type SiteLocale } from "@/utils/siteLocale";
 import { getApiBaseUrlSync } from "@/services/electronBridge";
-import { paidWithStoreCopy, storeCopyModes } from "@/utils/tenders";
+import { cardSlipModes, paidByLines, paidByText, paidWithStoreCopy, storeCopyModes } from "@/utils/tenders";
 import { OFFLINE_SCAN_ALIAS, scanAlias, scanBaseUrl, scanCodeBlockHtml, scanUrl } from "@/services/scanCode";
 
 function esc(value: unknown): string {
@@ -212,17 +213,21 @@ function letterheadHtml(ctx: ReceiptContext): string {
 	)}</div><div class="mule-lh-contact">${esc(lh.contact)}</div></td></tr></table>`;
 }
 
-/** The store's copy of a sale paid on the card machine (MuleCity-tn49), as on the Ticket. */
-export const CARD_STORE_COPY = "Store copy — keep with the card slip";
+/** The store's copy of a sale paid at the till (MuleCity-tn49, kqqk), as on the Ticket. */
+export const STORE_COPY = "Store copy — keep in the store";
+/** @deprecated The card-only name of STORE_COPY (mc71). */
+export const CARD_STORE_COPY = STORE_COPY;
 
 /**
  * `storeModes`: the tenders whose sale prints a store copy (boot `store_copy_modes`); a sale
- * paid with one gets the customer copy, then the store copy on its own page.
+ * paid with one gets the customer copy, then the store copy on its own page. `slipModes`:
+ * those whose card machine slip is filed with it (boot `card_slip_modes`).
  */
 export function buildReceiptHtml(
 	snapshot: ReceiptSnapshot,
 	ctx: ReceiptContext,
 	storeModes: string[] = storeCopyModes(),
+	slipModes: string[] = cardSlipModes(),
 ): string {
 	const currency = ctx.currency;
 	const money = (amount: number, precision?: number) => fmtMoney(amount, currency, precision);
@@ -331,10 +336,14 @@ export function buildReceiptHtml(
 	const notes = String(snapshot.notes || "").trim();
 	const time = formatSiteTime(snapshot.posting_time, locale?.time_format || "");
 
-	const cardPaid = snapshot.payments
-		.filter((p) => storeModes.includes(p.mode_of_payment))
-		.reduce((sum, p) => sum + Math.abs(Number(p.amount) || 0), 0);
-	const copies = ["Customer copy", ...(paidWithStoreCopy(snapshot.payments, storeModes) ? [CARD_STORE_COPY] : [])];
+	const paidBy = paidByLines(snapshot.payments, {
+		modes: storeModes,
+		slipModes,
+		isReturn,
+		change: snapshot.change,
+		changeLegs: snapshot.change_legs,
+	});
+	const copies = ["Customer copy", ...(paidWithStoreCopy(snapshot.payments, storeModes) ? [STORE_COPY] : [])];
 	const copyHtml = (label: string) => `<div class="mule-sheet"><div class="mule-half"><div class="mule-ticket">
 	<table class="mule-head" style="border-bottom-color: ${lh.accent};">
 		<tr>
@@ -367,8 +376,15 @@ export function buildReceiptHtml(
 	<h4 class="mule-section">Totals &amp; payment</h4>
 	<table class="mule-foot">${footRows}</table>
 	${
-		label === CARD_STORE_COPY
-			? `<div class="mule-card-slip"><b>On the card machine: ${money(cardPaid)}</b> &middot; keep this copy with the card slip.</div>`
+		label === STORE_COPY && paidBy.length
+			? `<div class="mule-card-slip">${paidBy
+					.map(
+						(line) =>
+							`<div class="mule-paid-by"><b>${esc(paidByText(line))}: ${money(line.amount)}</b>${
+								line.cardSlip ? " &middot; keep with the card slip" : ""
+							}</div>`,
+					)
+					.join("")}</div>`
 			: ""
 	}
 	<div class="mule-thanks">${isReturn ? "Refund processed. " : ""}Thank you for your business!</div>

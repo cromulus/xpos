@@ -269,7 +269,7 @@
 					<Printer class="w-4 h-4" />
 					{{ hasStoreCopy ? __("Print both copies") : __("Print") }}
 				</Button>
-				<!-- A sale on the card machine also printed a store copy: reprint either one (MuleCity-tn49). -->
+				<!-- A sale paid with a store-copy tender (Cash, Check, Credit) also printed a store copy: reprint either one (MuleCity-tn49, kqqk). -->
 				<template v-if="hasStoreCopy && hasPermission('allow_reprint_invoice')">
 					<Button
 						v-for="choice in COPY_CHOICES"

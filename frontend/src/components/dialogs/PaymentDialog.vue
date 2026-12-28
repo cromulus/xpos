@@ -1077,6 +1077,11 @@ const refundingToAccount = computed(
 	() => cartStore.isReturnMode && isAccountRefund(selectedMethod.value) && !isSplitPayment.value,
 );
 const checkNumber = ref("");
+/** The offline receipt's facts, a check row with its number (the store copy's "Paid by Check #N", MuleCity-kqqk). */
+function receiptSnapshot() {
+	const snapshot = cartStore.getReceiptSnapshot("", receiptCashier.value);
+	return { ...snapshot, payments: withCheckNumber(snapshot.payments, checkNumber.value) };
+}
 // The site's walk-in accounts (the cached delivery policy), for the check refusal.
 const walkInPolicy = ref<Pick<DeliveryPolicy, "walk_in_customers"> | null>(null);
 const asksCheckNumber = computed(() =>
@@ -1745,7 +1750,7 @@ async function submitPayment(withPrint: boolean = true) {
 					pos_opening_shift_local_id: shiftName,
 					is_draft: false,
 					is_return: cartStore.isReturnMode,
-					receipt: cartStore.getReceiptSnapshot("", receiptCashier.value),
+					receipt: receiptSnapshot(),
 				},
 				customer_name: cartStore.customerName,
 				grand_total: cartStore.grandTotal,
@@ -1782,7 +1787,7 @@ async function submitPayment(withPrint: boolean = true) {
 		}
 		const result = await submitDurableInvoice(
 			invoiceData,
-			cartStore.getReceiptSnapshot("", receiptCashier.value),
+			receiptSnapshot(),
 			async () => {
 				let response = await call<CreateInvoiceResult>(
 					"xpos.api.invoices.create_invoice",
@@ -1885,7 +1890,7 @@ async function approveOverride({ approver, pin, reason }: { approver: string; pi
 		}
 		const result = await submitDurableInvoice(
 			refused.invoiceData,
-			cartStore.getReceiptSnapshot("", receiptCashier.value),
+			receiptSnapshot(),
 			() => payWithOverride<CreateInvoiceResult>(refused.invoiceData, approver, pin, reason),
 		);
 		chargeRefusal.value = null;

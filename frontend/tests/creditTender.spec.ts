@@ -37,7 +37,7 @@ vi.mock("@/services/dbBridge", () => ({
 vi.mock("@/stores/posStore", () => ({ usePosStore: () => posStore }));
 
 import { copySettings, usePrintInvoice } from "@/composables/usePrintInvoice";
-import { buildReceiptHtml, CARD_STORE_COPY } from "@/services/receiptTemplate";
+import { buildReceiptHtml, CARD_STORE_COPY, STORE_COPY } from "@/services/receiptTemplate";
 import { siteMapChanged } from "@/services/siteExtensions";
 import { cardPayBlockReason } from "@/services/cardTerminal";
 import { resetCurrencyCache } from "@/composables/useCurrency";
@@ -50,6 +50,7 @@ const MULE_SITE = {
 	default_network_printer: PRINTER,
 	tender_labels: { "Credit Card": "Credit" },
 	store_copy_modes: ["Credit Card"],
+	card_slip_modes: ["Credit Card"],
 };
 
 function setBoot(site: Record<string, unknown> | undefined) {
@@ -200,12 +201,14 @@ describe("the offline receipt", () => {
 
 	it("paid on the card machine: the customer copy, then the store copy with what went on the card", () => {
 		const html = buildReceiptHtml(sale([{ mode_of_payment: "Credit Card", amount: 42.1 }]), context);
-		expect(copyLabels(html)).toEqual(["Customer copy", CARD_STORE_COPY]);
-		expect(html).toContain("On the card machine: $42.10");
-		expect(html.match(/On the card machine/g)).toHaveLength(1);
+		expect(copyLabels(html)).toEqual(["Customer copy", STORE_COPY]);
+		expect(html).toContain("<b>Paid by Credit: $42.10</b> &middot; keep with the card slip");
+		expect(html.match(/card slip/g)).toHaveLength(1);
+		// The mc71 name still exports, for anything that imported it.
+		expect(CARD_STORE_COPY).toBe(STORE_COPY);
 	});
 
-	it("paid in cash: the customer copy only", () => {
+	it("paid in cash on a site that flags only the card machine: the customer copy only", () => {
 		const html = buildReceiptHtml(sale([{ mode_of_payment: "Cash", amount: 42.1 }]), context);
 		expect(copyLabels(html)).toEqual(["Customer copy"]);
 		expect(html).not.toContain("card slip");
