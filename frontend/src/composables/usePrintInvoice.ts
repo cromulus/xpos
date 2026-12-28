@@ -4,12 +4,23 @@ import { call, showError, showInfo } from "@/services/api";
 import { getCachedReceiptContext } from "@/services/dbBridge";
 import { buildReceiptHtml } from "@/services/receiptTemplate";
 import type { ReceiptSnapshot } from "@/types/pos.types";
+import type { ReceiptCopy } from "@/utils/tenders";
 import { __ } from "@/lib/translate";
 import { extractErrorMessage, isNetworkError, isOnline } from "@/utils";
 
 export interface PrintInvoiceOptions {
 	format?: string;
 	doctype?: "Sales Invoice" | "POS Invoice" | "Payment Entry";
+	/**
+	 * Print one copy only (a reprint, MuleCity-tn49): the site's print format reads it from
+	 * Frappe's print settings as `xpos_copy`. Unset: every copy the format prints.
+	 */
+	copy?: ReceiptCopy;
+}
+
+/** Frappe's per-print settings JSON for one copy, or "" for the whole print. */
+export function copySettings(copy: ReceiptCopy | undefined): string {
+	return copy ? JSON.stringify({ xpos_copy: copy }) : "";
 }
 
 /**
@@ -71,11 +82,13 @@ export function usePrintInvoice() {
 	}
 
 	/** Open Frappe's print view in a new window and print it on this computer's printer. */
-	function printInBrowser(doctype: string, name: string, printFormat: string, noLetterhead: number) {
+	function printInBrowser(doctype: string, name: string, printFormat: string, noLetterhead: number, settings = "") {
 		const baseUrl = window.location.origin;
 		const printUrl = `${baseUrl}/printview?doctype=${encodeURIComponent(doctype)}&name=${encodeURIComponent(
 			name,
-		)}&format=${encodeURIComponent(printFormat)}&no_letterhead=${noLetterhead}`;
+		)}&format=${encodeURIComponent(printFormat)}&no_letterhead=${noLetterhead}${
+			settings ? `&settings=${encodeURIComponent(settings)}` : ""
+		}`;
 		const printWindow = window.open(printUrl, "_blank");
 
 		if (printWindow) {
@@ -113,6 +126,7 @@ export function usePrintInvoice() {
 		name: string,
 		printFormat: string,
 		noLetterhead: number,
+		settings = "",
 	): Promise<"printed" | "local"> {
 		let result: { status?: string } | undefined;
 		try {
@@ -122,6 +136,7 @@ export function usePrintInvoice() {
 				printer_setting: printer,
 				print_format: printFormat,
 				no_letterhead: noLetterhead,
+				...(settings ? { settings } : {}),
 			});
 		} catch (error) {
 			if (erpnextUnreachable(error)) return "local"; // XPOS is effectively offline
@@ -155,6 +170,7 @@ export function usePrintInvoice() {
 			const letterHead = posStore.printSettings?.letter_head || "";
 			const noLetterhead = letterHead ? 0 : 1;
 			const doctype = options.doctype || resolveDoctype();
+			const settings = copySettings(options.copy);
 
 			const printer = networkPrinter();
 			if (printer && isOnline()) {
@@ -165,6 +181,7 @@ export function usePrintInvoice() {
 						invoiceName,
 						printFormat,
 						noLetterhead,
+						settings,
 					);
 					if (outcome === "printed") return;
 				} catch (error) {
@@ -179,7 +196,7 @@ export function usePrintInvoice() {
 				}
 			}
 
-			printInBrowser(doctype, invoiceName, printFormat, noLetterhead);
+			printInBrowser(doctype, invoiceName, printFormat, noLetterhead, settings);
 		} catch (error) {
 			console.error("Print error:", error);
 			showError(__("Failed to print invoice"));

@@ -248,7 +248,7 @@
 								class="flex items-center justify-between text-sm bg-muted rounded-lg px-3 py-2"
 								data-testid="close-till-payment-row"
 							>
-								<span class="text-muted-foreground">{{ mode }} &middot; {{ row.count }}</span>
+								<span class="text-muted-foreground">{{ tenderLabel(String(mode)) }} &middot; {{ row.count }}</span>
 								<span class="font-medium text-foreground">{{ formatFor(row.currency, row.amount) }}</span>
 							</div>
 						</div>
@@ -315,7 +315,7 @@
 											:data-mode="detail.mode_of_payment"
 										>
 											<td class="px-4 py-2.5 font-medium text-foreground">
-												{{ detail.mode_of_payment }}
+												{{ tenderLabel(detail.mode_of_payment) }}
 												<span
 													class="block text-[11px] font-normal text-muted-foreground"
 													data-testid="closing-currency"
@@ -455,6 +455,7 @@
 </template>
 
 <script setup lang="ts">
+import { tenderLabel } from "@/utils/tenders";
 import { computed, ref, onMounted } from "vue";
 import { usePosStore } from "@/stores/posStore";
 import { useOfflineStore } from "@/stores/offlineStore";

@@ -5,7 +5,9 @@
  * Mule City (MuleCity-mon6): it mirrors the online Mule City Ticket (the site app's
  * print format, restyled in MuleCity-kht3): the compact letterhead, then Customer, Delivery,
  * Notes, Items and "Totals & payment", and "Thank you for your business!". One copy, the
- * customer's, laid out as the top half of a Letter sheet like the Ticket's copies.
+ * customer's, laid out as the top half of a Letter sheet like the Ticket's copies; a sale
+ * paid on the card machine adds the store copy on its own sheet, as the Ticket does
+ * (MuleCity-tn49). A charge is never saved offline, so its signed store copy never prints here.
  *
  * Self-contained: all CSS is inline (RECEIPT_CSS), the logo is a data URI cached online
  * (services/printBrand.ts) and dates and money use the site's formats cached from the boot
@@ -19,6 +21,7 @@ import { formatQty } from "@/utils/numberFormat";
 import { formatLocalDate } from "@/utils/localDate";
 import { formatSiteDate, formatSiteTime, normalizeSiteLocale, siteLocale, type SiteLocale } from "@/utils/siteLocale";
 import { getApiBaseUrlSync } from "@/services/electronBridge";
+import { paidWithStoreCopy, storeCopyModes } from "@/utils/tenders";
 import { OFFLINE_SCAN_ALIAS, scanAlias, scanBaseUrl, scanCodeBlockHtml, scanUrl } from "@/services/scanCode";
 
 function esc(value: unknown): string {
@@ -38,6 +41,8 @@ function esc(value: unknown): string {
 export const RECEIPT_CSS = `
 @page { size: letter; margin: 0; }
 html, body { margin: 0; padding: 0; background: #fff; }
+.mule-sheet + .mule-sheet { page-break-before: always; break-before: page; }
+.mule-ticket .mule-card-slip { margin-top: 8px; padding: 4px 6px; border: 1px solid #000; }
 .mule-half { min-height: 5.5in; box-sizing: border-box; padding: 0.3in 0.45in 0.2in; page-break-inside: avoid; break-inside: avoid; }
 .mule-ticket { font-family: Helvetica, Arial, "Liberation Sans", sans-serif; font-size: 11px; color: #000; line-height: 1.3; }
 .mule-ticket table { width: 100%; border-collapse: collapse; }
@@ -207,7 +212,18 @@ function letterheadHtml(ctx: ReceiptContext): string {
 	)}</div><div class="mule-lh-contact">${esc(lh.contact)}</div></td></tr></table>`;
 }
 
-export function buildReceiptHtml(snapshot: ReceiptSnapshot, ctx: ReceiptContext): string {
+/** The store's copy of a sale paid on the card machine (MuleCity-tn49), as on the Ticket. */
+export const CARD_STORE_COPY = "Store copy — keep with the card slip";
+
+/**
+ * `storeModes`: the tenders whose sale prints a store copy (boot `store_copy_modes`); a sale
+ * paid with one gets the customer copy, then the store copy on its own page.
+ */
+export function buildReceiptHtml(
+	snapshot: ReceiptSnapshot,
+	ctx: ReceiptContext,
+	storeModes: string[] = storeCopyModes(),
+): string {
 	const currency = ctx.currency;
 	const money = (amount: number, precision?: number) => fmtMoney(amount, currency, precision);
 	const isReturn = snapshot.is_return;
@@ -315,13 +331,17 @@ export function buildReceiptHtml(snapshot: ReceiptSnapshot, ctx: ReceiptContext)
 	const notes = String(snapshot.notes || "").trim();
 	const time = formatSiteTime(snapshot.posting_time, locale?.time_format || "");
 
-	const body = `<div class="mule-sheet"><div class="mule-half"><div class="mule-ticket">
+	const cardPaid = snapshot.payments
+		.filter((p) => storeModes.includes(p.mode_of_payment))
+		.reduce((sum, p) => sum + Math.abs(Number(p.amount) || 0), 0);
+	const copies = ["Customer copy", ...(paidWithStoreCopy(snapshot.payments, storeModes) ? [CARD_STORE_COPY] : [])];
+	const copyHtml = (label: string) => `<div class="mule-sheet"><div class="mule-half"><div class="mule-ticket">
 	<table class="mule-head" style="border-bottom-color: ${lh.accent};">
 		<tr>
 			<td>${letterheadHtml(ctx)}</td>
 			<td class="right mule-head-doc">${
 				isReturn ? '<b class="mule-heading return-banner">Return / refund</b><br>' : ""
-			}<span class="mule-copy">Customer copy</span><br>Ticket # <b>${esc(snapshot.name)}</b><br>${esc(
+			}<span class="mule-copy">${esc(label)}</span><br>Ticket # <b>${esc(snapshot.name)}</b><br>${esc(
 				date(snapshot.posting_date),
 			)} ${esc(time)}${snapshot.cashier ? `<br>Cashier <b>${esc(snapshot.cashier)}</b>` : ""}</td>
 			${scanCell}
@@ -346,9 +366,15 @@ export function buildReceiptHtml(snapshot: ReceiptSnapshot, ctx: ReceiptContext)
 	</table>
 	<h4 class="mule-section">Totals &amp; payment</h4>
 	<table class="mule-foot">${footRows}</table>
+	${
+		label === CARD_STORE_COPY
+			? `<div class="mule-card-slip"><b>On the card machine: ${money(cardPaid)}</b> &middot; keep this copy with the card slip.</div>`
+			: ""
+	}
 	<div class="mule-thanks">${isReturn ? "Refund processed. " : ""}Thank you for your business!</div>
 	${lh.footer ? `<div class="mule-footer">${esc(lh.footer)}</div>` : ""}
 </div></div></div>`;
+	const body = copies.map(copyHtml).join("\n");
 
 	return `<!doctype html>
 <html><head><meta charset="utf-8"><title>Ticket ${esc(snapshot.name)}</title>

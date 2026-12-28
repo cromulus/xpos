@@ -72,6 +72,7 @@
 </template>
 
 <script setup lang="ts">
+import { tenderLabel } from "@/utils/tenders";
 /**
  * A customer pays toward what they owe ("on account"), the standard ERPNext way:
  * one Payment Entry that ERPNext allocates to the oldest unpaid tickets first,
@@ -122,7 +123,7 @@ const till = useTillCashier();
 
 const modeOptions = computed(() =>
 	(posStore.posProfile?.payments || []).map((p) => ({
-		label: p.mode_of_payment,
+		label: tenderLabel(p.mode_of_payment),
 		value: p.mode_of_payment,
 	})),
 );

@@ -215,7 +215,7 @@
 							:key="p.mode_of_payment"
 							class="flex justify-between items-center px-4 py-2.5"
 						>
-							<span class="text-muted-foreground text-sm">{{ p.mode_of_payment }}</span>
+							<span class="text-muted-foreground text-sm">{{ tenderLabel(p.mode_of_payment) }}</span>
 							<span class="font-medium text-foreground">{{ money(p.amount) }}</span>
 						</div>
 						<div
@@ -263,11 +263,26 @@
 					v-if="hasPermission('allow_reprint_invoice')"
 					variant="outline"
 					size="sm"
+					data-testid="reprint-all"
 					@click="printInvoice(invoice!.name)"
 				>
 					<Printer class="w-4 h-4" />
-					{{ __("Print") }}
+					{{ hasStoreCopy ? __("Print both copies") : __("Print") }}
 				</Button>
+				<!-- A sale on the card machine also printed a store copy: reprint either one (MuleCity-tn49). -->
+				<template v-if="hasStoreCopy && hasPermission('allow_reprint_invoice')">
+					<Button
+						v-for="choice in COPY_CHOICES"
+						:key="choice.copy"
+						variant="outline"
+						size="sm"
+						:data-testid="`reprint-${choice.copy}`"
+						@click="printInvoice(invoice!.name, { copy: choice.copy })"
+					>
+						<Printer class="w-4 h-4" />
+						{{ __(choice.label) }}
+					</Button>
+				</template>
 				<Button
 					v-if="invoice && !invoice.is_return"
 					variant="outline"
@@ -314,6 +329,7 @@
 </template>
 
 <script setup lang="ts">
+import { paidWithStoreCopy, tenderLabel, type ReceiptCopy } from "@/utils/tenders";
 import { RotateCcw, Printer, Repeat, Loader2 } from "lucide-vue-next";
 import {
 	Dialog,
@@ -336,7 +352,7 @@ import __ from "@/lib/translate";
 import ChoiceDialog from "@/components/dialogs/ChoiceDialog.vue";
 import { useRepeatPurchase } from "@/composables/useRepeatPurchase";
 import { useTillReturn, type ReturnRow } from "@/composables/useTillReturn";
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { Invoice } from "@/types/pos.types";
 import { useRouter } from "vue-router";
 import { call, showError } from "@/services/api";
@@ -349,6 +365,12 @@ const props = defineProps<{
 const emit = defineEmits<{ close: [] }>();
 
 const posStore = usePosStore();
+/** The copies a reprint can ask for, when the sale printed a store copy (MuleCity-tn49). */
+const COPY_CHOICES: { copy: ReceiptCopy; label: string }[] = [
+	{ copy: "customer", label: "Customer copy" },
+	{ copy: "store", label: "Store copy" },
+];
+const hasStoreCopy = computed(() => paidWithStoreCopy(props.invoice?.payments));
 // Reprints route like Save & Print: network printer when online, this browser otherwise.
 const { printInvoice } = usePrintInvoice();
 const { money, amount, qty, percent, taxRate } = useMoney();

@@ -106,7 +106,7 @@
 									class="flex items-center gap-3"
 								>
 									<span class="text-sm text-muted-foreground w-28 truncate">
-										{{ method.mode_of_payment }}
+										{{ tenderLabel(method.mode_of_payment) }}
 									</span>
 									<NumberInput
 										v-model="method.opening_amount"
@@ -151,6 +151,7 @@
 </template>
 
 <script setup lang="ts">
+import { tenderLabel } from "@/utils/tenders";
 import { ref, onMounted, onUnmounted, watch } from "vue";
 import { usePosStore } from "@/stores/posStore";
 import { useMoney } from "@/composables/useMoney";
