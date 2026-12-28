@@ -73,6 +73,19 @@ class TestPrintOnNetworkPrinter(unittest.TestCase):
 			settings='{"xpos_copy": "store"}',
 		)
 
+	def test_the_print_is_marked_a_print_job_while_it_renders(self):
+		"""MuleCity-tn49: a site's format can tell paper at the till from an emailed PDF."""
+		seen = []
+		with (
+			patch.object(printing.frappe, "has_permission", return_value=True),
+			patch.object(printing.frappe, "get_doc", return_value=PRINTER),
+			patch.object(printing, "print_server_reachable", return_value=True),
+			patch.object(printing, "print_by_server", side_effect=lambda *a, **k: seen.append(frappe.flags.get("xpos_print_job"))),
+		):
+			self.call()
+		self.assertEqual(seen, [True])
+		self.assertFalse(frappe.flags.get("xpos_print_job"))
+
 	def test_blank_port_falls_back_to_cups_default(self):
 		with (
 			patch.object(printing.frappe, "has_permission", return_value=True),

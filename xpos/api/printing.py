@@ -75,12 +75,19 @@ def print_on_network_printer(
 		allowed = {key: value for key, value in parsed.items() if str(key).startswith(XPOS_SETTING_PREFIX)}
 		if allowed:
 			extra["settings"] = json.dumps(allowed)
-	print_by_server(
-		doctype,
-		name,
-		printer_setting,
-		print_format=print_format or None,
-		no_letterhead=cint(no_letterhead),
-		**extra,
-	)
+	# A print on paper, not an email or a download: a site's print format may print
+	# what is for the store only (Mule City's card store copy, MuleCity-tn49).
+	previous = frappe.flags.get("xpos_print_job")
+	frappe.flags.xpos_print_job = True
+	try:
+		print_by_server(
+			doctype,
+			name,
+			printer_setting,
+			print_format=print_format or None,
+			no_letterhead=cint(no_letterhead),
+			**extra,
+		)
+	finally:
+		frappe.flags.xpos_print_job = previous
 	return {"status": "printed"}
