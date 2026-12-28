@@ -13,6 +13,18 @@ export const REFUND_MAIL_CHECK = "Mail a check";
 export const REFUND_PAID_OUT = "Paid out";
 export const ACCOUNT_REFUNDS = [REFUND_ON_ACCOUNT, REFUND_MAIL_CHECK] as const;
 
+/**
+ * What the till shows for a refund choice; the value saved (pos_refund_method) is unchanged.
+ * "Credit on account" reads "Leave on account" (Bill 2026-12-28, MuleCity-tn49): on a return
+ * the card machine's tender reads "Credit", and two "Credit…" buttons side by side, one a
+ * card refund and one no refund at all, are easy to mix up.
+ */
+const REFUND_LABELS: Record<string, string> = { [REFUND_ON_ACCOUNT]: "Leave on account" };
+
+export function refundLabel(method: string): string {
+	return REFUND_LABELS[method] || method;
+}
+
 export function isAccountRefund(method: string | null | undefined): boolean {
 	return (ACCOUNT_REFUNDS as readonly string[]).includes(method || "");
 }

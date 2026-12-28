@@ -247,7 +247,7 @@
 									/>
 								</div>
 								<p class="text-[11px] font-medium truncate">
-									{{ method.mode_of_payment }}
+									{{ tenderLabel(method.mode_of_payment) }}
 								</p>
 							</button>
 							<!-- Mule City: charge the ticket to the customer's account (a credit sale). -->
@@ -287,7 +287,7 @@
 								<div class="text-lg mb-0.5">
 									<component :is="refund === REFUND_MAIL_CHECK ? Mail : NotebookPen" class="w-5 h-5 mx-auto" />
 								</div>
-								<p class="text-[11px] font-medium truncate">{{ __(refund) }}</p>
+								<p class="text-[11px] font-medium truncate">{{ __(refundLabel(refund)) }}</p>
 							</button>
 							<!-- Mule City: a payment toward what the customer already owes (Bill 2026-09-29,
 							     MuleCity-nfxn.3). Opens Receive on Account; this ticket stays in the cart. -->
@@ -421,7 +421,7 @@
 							>
 								<div class="flex items-center gap-2">
 									<component :is="getMethodIcon(sp.mode_of_payment)" class="w-5 h-5" />
-									<span class="font-medium text-foreground">{{ sp.mode_of_payment }}</span>
+									<span class="font-medium text-foreground">{{ tenderLabel(sp.mode_of_payment) }}</span>
 								</div>
 								<div class="flex items-center gap-2">
 									<div class="text-right">
@@ -864,6 +864,7 @@
 </template>
 
 <script setup lang="ts">
+import { tenderLabel } from "@/utils/tenders";
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { usePosStore } from "@/stores/posStore";
 import { useMoney } from "@/composables/useMoney";
@@ -946,6 +947,7 @@ import {
 	REFUND_PAID_OUT,
 	canRefundToAccount,
 	isAccountRefund,
+	refundLabel,
 	isCheckMode,
 	withCheckNumber,
 } from "@/utils/refundMethod";

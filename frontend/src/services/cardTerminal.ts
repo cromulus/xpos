@@ -14,6 +14,7 @@
  */
 import { call } from "@/services/api";
 import { __ } from "@/lib/translate";
+import { tenderLabel } from "@/utils/tenders";
 
 /**
  * The payments app's terminal service module (its whitelisted start/status/cancel).
@@ -165,7 +166,7 @@ export function cardPayBlockReason(ctx: CardPayContext): string | null {
 	if (ctx.hasOrderLines || ctx.billsAnOrder)
 		return __("Custom mix orders are not paid on the card reader yet.");
 	if (ctx.paysBalance)
-		return __("A balance payment is not taken on the card reader yet; use Credit Card, cash or check.");
+		return __("A balance payment is not taken on the card reader yet; use {0}, cash or check.", [tenderLabel("Credit Card")]);
 	if (ctx.redeemsPoints) return __("Loyalty points and the card reader cannot be combined.");
 	if (ctx.writeOff > 0) return __("A write-off and the card reader cannot be combined.");
 	if (ctx.foreignTender) return __("Foreign cash cannot be combined with the card reader.");

@@ -52,6 +52,27 @@ class TestPrintOnNetworkPrinter(unittest.TestCase):
 			"Sales Invoice", "SINV-0001", "Mule City Ricoh", print_format="Mule City Ticket", no_letterhead=1
 		)
 
+	def test_a_reprint_of_one_copy_passes_its_print_settings_through(self):
+		"""MuleCity-tn49: the till asks for the store copy only; Frappe's settings JSON carries it.
+		Only XPOS's own keys pass: never a Print Settings guard."""
+		with (
+			patch.object(printing.frappe, "has_permission", return_value=True),
+			patch.object(printing.frappe, "get_doc", return_value=PRINTER),
+			patch.object(printing, "print_server_reachable", return_value=True),
+			patch.object(printing, "print_by_server") as print_by_server,
+		):
+			self.assertEqual(
+				self.call(settings='{"xpos_copy": "store", "allow_print_for_draft": 1}'), {"status": "printed"}
+			)
+		print_by_server.assert_called_once_with(
+			"Sales Invoice",
+			"SINV-0001",
+			"Mule City Ricoh",
+			print_format="Mule City Ticket",
+			no_letterhead=1,
+			settings='{"xpos_copy": "store"}',
+		)
+
 	def test_blank_port_falls_back_to_cups_default(self):
 		with (
 			patch.object(printing.frappe, "has_permission", return_value=True),
