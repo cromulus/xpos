@@ -11,6 +11,7 @@ from frappe.utils import (
 )
 from frappe.utils.background_jobs import enqueue
 
+from xpos.api.auth import is_return_invoice, require_return_rights
 from xpos.api.invoices import get_pos_invoice
 from xpos.api.profiles import resolve_pos_profile
 from xpos.api.utilities import get_invoice_type
@@ -337,6 +338,22 @@ def _guard_saved_invoice(invoice_doc, data: dict) -> None:
 	_check_invoice_customer(data.get("customer") or invoice_doc.get("customer"), profile)
 
 
+def _guard_saved_return(invoice_doc, data: dict) -> None:
+	"""Check a saved return as stored, before the payload is applied; it stays a return (erpnext-app-qv4d).
+
+	The check after the payload is applied sees what the client sent; this one
+	sees what was saved, so clearing ``is_return`` cannot skip it.
+	"""
+	if not is_return_invoice(invoice_doc):
+		return
+	require_return_rights(invoice_doc)
+	if "is_return" in data and not data.get("is_return"):
+		frappe.throw(
+			_("Invoice {0} is a return; it cannot be saved as a sale.").format(invoice_doc.name),
+			frappe.PermissionError,
+		)
+
+
 @frappe.whitelist()
 def update_invoice(data: str) -> dict:
 	currency_cache = {}
@@ -360,11 +377,14 @@ def update_invoice(data: str) -> dict:
 	if data.get("name"):
 		invoice_doc = get_pos_invoice(doctype, data.get("name"), "write")
 		_guard_saved_invoice(invoice_doc, data)
+		_guard_saved_return(invoice_doc, data)
 		pos_profile = invoice_doc.pos_profile
 		invoice_doc.update(data)
 	else:
 		pos_profile = _guard_new_invoice(data).name
 		invoice_doc = frappe.get_doc(data)
+	# The invoice as it will be saved: a saved draft with the payload applied.
+	require_return_rights(invoice_doc)
 
 	return_validity_enabled, default_validity_days = _get_return_validity_settings(pos_profile)
 
@@ -580,8 +600,11 @@ def submit_invoice(invoice: str, data: str | dict, submit_in_background: bool = 
 			frappe.throw(_("Invoice {0} has been cancelled and cannot be submitted.").format(invoice_name))
 
 		_guard_saved_invoice(invoice_doc, invoice)
+		_guard_saved_return(invoice_doc, invoice)
 		pos_profile = invoice_doc.pos_profile
 		invoice_doc.update(invoice)
+		# And as it will be submitted (update_invoice checks new ones).
+		require_return_rights(invoice_doc)
 
 		# Populate coupons/offers child tables
 		_set_child_table_from_detail(invoice_doc, "coupons", coupons_detail, _coupon_row_fields)

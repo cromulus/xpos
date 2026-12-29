@@ -77,6 +77,8 @@ class TestCashierInitialsAtPay(unittest.TestCase):
 		# The right to sell and the return lookup have their own tests.
 		self.stub("resolve_pos_profile")
 		self.stub("_validate_return_invoice", side_effect=lambda against, customer, items: items)
+		# Who may return has its own tests (test_return_rights).
+		self.stub("require_return_rights")
 		self.stub("find_invoice_by_local_id", return_value=None)
 		# Guards run after the invoice is saved; each has its own tests.
 		self.stub("enforce_stock_availability")

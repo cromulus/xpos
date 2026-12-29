@@ -144,9 +144,10 @@ class TestCreateInvoice(unittest.TestCase):
 		mock_frappe.new_doc.assert_called_once_with("Sales Invoice")
 		mock_invoice.insert.assert_called_once()
 
+	@patch("xpos.api.invoices.require_return_rights")
 	@patch("xpos.api.invoices._validate_return_invoice")
 	@patch("xpos.api.invoices.frappe")
-	def test_create_invoice_handles_return(self, mock_frappe, mock_validate_return):
+	def test_create_invoice_handles_return(self, mock_frappe, mock_validate_return, mock_return_rights):
 		"""Test that create_invoice properly handles return invoices."""
 		mock_pos = MagicMock()
 		mock_pos.company = "Test Company"
@@ -172,6 +173,8 @@ class TestCreateInvoice(unittest.TestCase):
 
 		invoices.create_invoice(data)
 
+		# Who may return has its own tests (test_return_rights); it is asked here.
+		mock_return_rights.assert_called_once_with(data)
 		mock_validate_return.assert_called_once()
 		self.assertEqual(mock_invoice.is_return, 1)
 		self.assertEqual(mock_invoice.return_against, "INV-001")

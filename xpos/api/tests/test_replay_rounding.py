@@ -19,6 +19,7 @@ import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import cint, flt
 
+from xpos.api.auth import user_has_pos_permission
 from xpos.api.invoices import _build_invoice_doc, create_invoice
 from xpos.api.utilities import get_invoice_type
 
@@ -169,6 +170,11 @@ class TestOfflineReplayACentShort(IntegrationTestCase):
 		return self._sell(self._cart(), total), total
 
 	def _return(self, sale):
+		# A return needs the profile's allow_return and the login's sale_return (erpnext-app-qv4d).
+		if not cint(self.profile.get("allow_return")) or not user_has_pos_permission(
+			"sale_return", self.user, PROFILE
+		):
+			self.skipTest(f"{PROFILE} or its shared counter login may not make returns")
 		return {**self._cart(sign=-1), "is_return": 1, "return_against": sale.name}
 
 	def test_the_49758_return_a_cent_short_settles_with_a_written_off_cent(self):

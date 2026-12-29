@@ -1,5 +1,40 @@
 # Mule City XPOS release notes
 
+## Unreleased (branch fix/server-return-rights): the server enforces return rights (erpnext-app-qv4d)
+
+Behaviour change for **every site on this fork, Mule City included**.
+
+- Until now only the till checked who may make a return (Return shows when the
+  POS Profile has `allow_return` and the POS Role grants `sale_return`). The
+  server checks the same now, on every path that saves or submits a return:
+  `xpos.api.invoices.create_invoice` (the till's Pay, online and offline
+  replay), `finalize_fiscal_invoice`, and the legacy
+  `xpos.x_pos.api.invoice_processing.creation.update_invoice` /
+  `submit_invoice`.
+- A return is refused (`PermissionError`) unless the POS Profile has
+  `allow_return`, the user holds `sale_return` for that profile (System Manager
+  and Administrator hold every right, as before), and it names the original
+  invoice (`return_against`), unless the profile has
+  `allow_return_without_invoice` (legacy endpoints; `create_invoice` always
+  required it).
+- A named original must be one the user may read and must have been sold at
+  the **same POS Profile**: a return no longer crosses registers (there is no
+  setting for it yet). A site that returns one register's sale at another
+  register loses that.
+- A cart or saved invoice with a negative item quantity or payment amount but
+  no `is_return` is refused outright, even for managers (the till sends those
+  only in return mode). It is never posted as a sale, and never quietly turned
+  into a return. A saved return draft is checked as stored before the payload
+  is applied, and a payload that sets `is_return` to 0 on it is refused.
+- The card reader (`save_card_draft`) refuses a refund by flag or by sign, on
+  the cart and on the built draft. Hold / Send to Cashier
+  (`save_draft_invoice`) refuses a return cart: it used to save the negative
+  lines as a sale draft, since it never stores `is_return`.
+- Cashiers whose POS Role lacks `sale_return` can no longer post returns
+  through the API, and an offline return queued by such a user is refused at
+  replay. Each site's POS Role config decides who keeps returns; a site that
+  wants cashiers to return grants them `sale_return`. Sales are unaffected.
+
 ## mule-v2.10.1-mc72 (contains mc71)
 
 mc71 + `lane/store-copy-every-tender` (MuleCity-kqqk). Pinned by mulecity-full
