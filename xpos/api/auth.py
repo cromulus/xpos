@@ -154,7 +154,8 @@ def require_return_rights(invoice, user: str | None = None) -> None:
 	"""Refuse a return the till would not offer this user (erpnext-app-qv4d).
 
 	``invoice`` is a cart payload or an invoice document; what counts as a
-	return is :func:`is_return_invoice`. A return needs the POS Profile's
+	return is :func:`is_return_invoice`. Negative lines without ``is_return``
+	are refused outright. A return needs the POS Profile's
 	``allow_return``, the user's ``sale_return`` right for that profile, and the
 	invoice it returns (``return_against``) unless the profile has
 	``allow_return_without_invoice``. A named original must be one the caller
@@ -163,6 +164,12 @@ def require_return_rights(invoice, user: str | None = None) -> None:
 	"""
 	if not is_return_invoice(invoice):
 		return
+	if not invoice.get("is_return"):
+		# Never posted as a sale, never quietly made a return: the original's checks must run.
+		frappe.throw(
+			_("This invoice has a negative quantity or payment but is not marked as a return. Use Return."),
+			frappe.PermissionError,
+		)
 	user = user or frappe.session.user
 	profile = invoice.get("pos_profile")
 	settings = (

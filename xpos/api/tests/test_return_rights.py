@@ -33,7 +33,7 @@ from unittest.mock import MagicMock, patch
 
 import frappe
 
-from xpos.api import auth, invoices
+from xpos.api import auth, card_terminal, invoices
 from xpos.x_pos.api.invoice_processing import creation
 
 PROFILE = frappe._dict(name="Mule City Retail", company="Mule City")
@@ -173,21 +173,35 @@ class TestRequireReturnRights(ReturnRightsCase):
 			"not permitted to access", self.refused(lambda: self.check(return_against="ACC-SINV-SECRET"))
 		)
 
-	def test_negative_a_negative_quantity_is_a_return_whatever_the_flag_says(self):
-		for flag in (0, None):
+	def test_negative_a_negative_quantity_without_is_return_is_refused(self):
+		for flag in (0, None, False, ""):
 			with self.subTest(is_return=flag):
 				self.assertIn(
-					"not permitted to make returns",
+					"is not marked as a return",
 					self.refused(lambda: self.check(is_return=flag, items=[{"item_code": "X", "qty": -1}])),
 				)
 
-	def test_negative_a_negative_payment_is_a_return_whatever_the_flag_says(self):
-		with self.assertRaises(frappe.PermissionError):
-			self.check(is_return=0, payments=[{"mode_of_payment": "Cash", "amount": -20}])
+	def test_negative_a_negative_payment_without_is_return_is_refused(self):
+		self.assertIn(
+			"is not marked as a return",
+			self.refused(
+				lambda: self.check(is_return=0, payments=[{"mode_of_payment": "Cash", "amount": -20}])
+			),
+		)
 
-	def test_a_managers_negative_lines_with_their_invoice_pass(self):
+	def test_negative_even_a_managers_negative_lines_need_is_return(self):
+		"""Never silently a sale, never silently made a return: the original's checks must run."""
 		self.user = MANAGER
-		self.check(is_return=0, items=[{"item_code": "X", "qty": -1}])
+		self.assertIn(
+			"is not marked as a return",
+			self.refused(lambda: self.check(is_return=0, items=[{"item_code": "X", "qty": -1}])),
+		)
+
+	def test_a_managers_negative_lines_marked_as_a_return_pass(self):
+		self.user = MANAGER
+		self.check(
+			items=[{"item_code": "X", "qty": -1}], payments=[{"mode_of_payment": "Cash", "amount": -20}]
+		)
 
 	def test_negative_a_string_zero_is_checked_as_a_return(self):
 		"""create_invoice's builder makes a return of any truthy is_return, "0" included."""
@@ -321,6 +335,14 @@ class TestLegacyEndpointsCheckReturns(ReturnRightsCase):
 		with self.assertRaises(frappe.PermissionError):
 			self.new(is_return=0, items=[{"item_code": "LAYER-PELLET", "qty": -1}])
 		self._get_return_validity_settings.assert_not_called()
+
+	def test_negative_submit_invoice_refuses_a_saved_sale_with_negative_lines_even_for_a_manager(self):
+		self.as_manager()
+		self.draft.update({"items": [frappe._dict(item_code="LAYER-PELLET", qty=-1)]})
+		with self.assertRaises(frappe.PermissionError) as refused:
+			creation.submit_invoice(json.dumps({"name": self.draft.name}), "{}")
+		self.assertIn("is not marked as a return", str(refused.exception))
+		self._deduplicate_free_items.assert_not_called()
 
 	def test_negative_update_invoice_refuses_a_return_against_another_registers_invoice(self):
 		self.as_manager()
@@ -483,3 +505,92 @@ class TestFinalizeFiscalInvoiceChecksReturns(ReturnRightsCase):
 		with self.assertRaises(PastTheReturnCheck):
 			self.finalize()
 		self.assertEqual(self.profile_reads, [])
+
+	def test_negative_a_sale_draft_with_negative_lines_is_not_finalized(self):
+		self.holders.add(CASHIER)
+		self.draft.is_return = 0
+		self.draft.items = [frappe._dict(item_code="LAYER-PELLET", qty=-1)]
+		with self.assertRaises(frappe.PermissionError):
+			self.finalize()
+		self.fiscal.assert_not_called()
+
+
+class TestParkedDraftsCheckReturns(ReturnRightsCase):
+	"""``save_draft_invoice`` (Hold, Send to Cashier) never saves a return: it has no is_return."""
+
+	def setUp(self):
+		super().setUp()
+		for name, kwargs in (
+			("check_may_sell", {}),
+			# The next step after the return check.
+			("get_invoice_type", {"side_effect": PastTheReturnCheck}),
+		):
+			patcher = patch.object(invoices, name, **kwargs)
+			setattr(self, name, patcher.start())
+			self.addCleanup(patcher.stop)
+		patcher = patch("frappe.get_cached_doc", return_value=PROFILE)
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
+	def park(self, qty):
+		return invoices.save_draft_invoice(
+			{
+				"pos_profile": PROFILE.name,
+				"customer": "Greenview",
+				"items": [{"item_code": "BAG", "qty": qty}],
+			}
+		)
+
+	def test_negative_a_parked_return_is_refused_even_for_a_manager(self):
+		self.holders.add(CASHIER)
+		with self.assertRaises(frappe.ValidationError) as refused:
+			self.park(-1)
+		self.assertIn("cannot be held as a draft", str(refused.exception))
+		self.get_invoice_type.assert_not_called()
+
+	def test_a_parked_sale_goes_on(self):
+		with self.assertRaises(PastTheReturnCheck):
+			self.park(1)
+		self.assertEqual(self.profile_reads, [])
+
+
+class TestCardDraftRefusesRefunds(unittest.TestCase):
+	"""``card_terminal.save_card_draft`` takes no refund, by flag or by sign (erpnext-app-qv4d)."""
+
+	def refused(self, **data):
+		with self.assertRaises(frappe.ValidationError):
+			card_terminal._refuse_ineligible({"items": [{"item_code": "BAG", "qty": 1}], **data})
+
+	def test_negative_a_refund_by_sign_is_refused_whatever_the_flag_says(self):
+		self.refused(is_return=0, items=[{"item_code": "BAG", "qty": -1}])
+		self.refused(payments=[{"mode_of_payment": "Cash", "amount": -5}])
+		self.refused(is_return="0")
+
+	def test_negative_a_built_draft_that_is_a_refund_is_not_saved(self):
+		built = MagicMock(is_return=0, items=[frappe._dict(item_code="BAG", qty=-1)], payments=[])
+		built.get.side_effect = lambda key, default=None: getattr(built, key, default)
+		pos = frappe._dict(name=PROFILE.name, company=PROFILE.company, warehouse="Store - MC", currency="USD")
+		with (
+			patch.object(card_terminal, "check_may_sell"),
+			patch("frappe.get_cached_doc", return_value=pos),
+			patch.object(card_terminal, "card_modes", return_value=["Stripe Card"]),
+			patch.object(card_terminal, "get_invoice_type", return_value="Sales Invoice"),
+			patch.object(card_terminal, "find_invoice_by_local_id", return_value=None),
+			patch.object(card_terminal, "_card_payments", return_value=[]),
+			patch.object(card_terminal, "resolve_new_shipping_address"),
+			patch.object(
+				card_terminal, "_build_invoice_doc", return_value=(built, pos, "Sales Invoice", False)
+			),
+			patch.object(card_terminal, "apply_pos_cashier") as cashier,
+		):
+			with self.assertRaises(frappe.ValidationError):
+				card_terminal.save_card_draft(
+					{
+						"pos_profile": PROFILE.name,
+						"customer": "Greenview",
+						"items": [{"item_code": "BAG", "qty": 1}],
+					}
+				)
+		cashier.assert_not_called()
+		built.insert.assert_not_called()
+		built.save.assert_not_called()

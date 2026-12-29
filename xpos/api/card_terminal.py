@@ -29,6 +29,7 @@ from frappe import _
 from frappe.utils import cint, flt
 
 from xpos.api import site_hooks
+from xpos.api.auth import is_return_invoice
 from xpos.api.delivery import note_typed_miles, resolve_new_shipping_address
 from xpos.api.exchange import get_currency_precision
 from xpos.api.invoices import (
@@ -197,7 +198,8 @@ def active_request(doctype: str, name: str) -> str | None:
 
 def _refuse_ineligible(data: dict) -> None:
 	"""Sales the terminal framework cannot take: refunds, charges, orders, points."""
-	if cint(data.get("is_return")):
+	# By flag or by sign: negative lines are a refund whatever is_return says (erpnext-app-qv4d).
+	if is_return_invoice(data):
 		frappe.throw(_("A refund is not taken on the card reader. Use Return."))
 	if cint(data.get("is_credit_sale")):
 		frappe.throw(_("A sale charged On Account is not paid by card."))
@@ -329,6 +331,9 @@ def save_card_draft(data: str | dict) -> dict:
 	invoice_doc, pos, doctype, is_existing_draft = _build_invoice_doc(
 		data, local_id, keep_zero_modes=frozenset({mode})
 	)
+	# And the draft as built, before it is saved.
+	if is_return_invoice(invoice_doc):
+		frappe.throw(_("A refund is not taken on the card reader. Use Return."))
 	apply_pos_cashier(invoice_doc, pos, data.get("pos_cashier"))
 	if is_existing_draft:
 		invoice_doc.save(ignore_permissions=True)

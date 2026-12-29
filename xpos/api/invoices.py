@@ -11,7 +11,7 @@ from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 from frappe.utils.background_jobs import enqueue
 
 from xpos.api import site_hooks
-from xpos.api.auth import require_return_rights
+from xpos.api.auth import is_return_invoice, require_return_rights
 from xpos.api.delivery import note_typed_miles, refuse_walk_in_delivery, resolve_new_shipping_address
 from xpos.api.exchange import get_currency_precision
 from xpos.api.items import selling_price
@@ -1356,6 +1356,10 @@ def save_draft_invoice(data: str | dict):
 	"""
 	data = json.loads(data) if isinstance(data, str) else data
 	check_may_sell(data.get("pos_profile"), data.get("customer"))
+	# A held draft is always a sale (is_return is not saved here): a return is
+	# finished or cleared, never held with negative lines (erpnext-app-qv4d).
+	if is_return_invoice(data):
+		frappe.throw(_("A return cannot be held as a draft. Finish it or clear it."))
 
 	pos_profile = data.get("pos_profile")
 	customer = data.get("customer")

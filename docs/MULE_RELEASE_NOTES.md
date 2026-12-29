@@ -21,10 +21,15 @@ Behaviour change for **every site on this fork, Mule City included**.
   the **same POS Profile**: a return no longer crosses registers (there is no
   setting for it yet). A site that returns one register's sale at another
   register loses that.
-- A cart with a negative item quantity or payment amount is treated as a
-  return whatever its `is_return` says (the till sends those only in return
-  mode). A saved return draft is checked as stored before the payload is
-  applied, and a payload that sets `is_return` to 0 on it is refused.
+- A cart or saved invoice with a negative item quantity or payment amount but
+  no `is_return` is refused outright, even for managers (the till sends those
+  only in return mode). It is never posted as a sale, and never quietly turned
+  into a return. A saved return draft is checked as stored before the payload
+  is applied, and a payload that sets `is_return` to 0 on it is refused.
+- The card reader (`save_card_draft`) refuses a refund by flag or by sign, on
+  the cart and on the built draft. Hold / Send to Cashier
+  (`save_draft_invoice`) refuses a return cart: it used to save the negative
+  lines as a sale draft, since it never stores `is_return`.
 - Cashiers whose POS Role lacks `sale_return` can no longer post returns
   through the API, and an offline return queued by such a user is refused at
   replay. Each site's POS Role config decides who keeps returns; a site that
