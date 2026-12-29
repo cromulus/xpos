@@ -1,5 +1,27 @@
 # Mule City XPOS release notes
 
+## Unreleased (branch fix/server-return-rights): the server enforces return rights (erpnext-app-qv4d)
+
+Behaviour change for **every site on this fork, Mule City included**.
+
+- Until now only the till checked who may make a return (Return shows when the
+  POS Profile has `allow_return` and the POS Role grants `sale_return`). The
+  server checks the same now, on every path that saves or submits a return:
+  `xpos.api.invoices.create_invoice` (the till's Pay, online and offline
+  replay), `finalize_fiscal_invoice`, and the legacy
+  `xpos.x_pos.api.invoice_processing.creation.update_invoice` /
+  `submit_invoice`.
+- A return is refused (`PermissionError`) unless the POS Profile has
+  `allow_return`, the user holds `sale_return` for that profile (System Manager
+  and Administrator hold every right, as before), and it names the original
+  invoice (`return_against`), unless the profile has
+  `allow_return_without_invoice` (legacy endpoints; `create_invoice` always
+  required it).
+- Cashiers whose POS Role lacks `sale_return` can no longer post returns
+  through the API, and an offline return queued by such a user is refused at
+  replay. Each site's POS Role config decides who keeps returns; a site that
+  wants cashiers to return grants them `sale_return`. Sales are unaffected.
+
 ## mule-v2.10.1-mc72 (contains mc71)
 
 mc71 + `lane/store-copy-every-tender` (MuleCity-kqqk). Pinned by mulecity-full

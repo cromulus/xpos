@@ -11,6 +11,7 @@ from frappe.utils import (
 )
 from frappe.utils.background_jobs import enqueue
 
+from xpos.api.auth import require_return_rights
 from xpos.api.invoices import get_pos_invoice
 from xpos.api.profiles import resolve_pos_profile
 from xpos.api.utilities import get_invoice_type
@@ -365,6 +366,8 @@ def update_invoice(data: str) -> dict:
 	else:
 		pos_profile = _guard_new_invoice(data).name
 		invoice_doc = frappe.get_doc(data)
+	# The invoice as it will be saved: a saved draft with the payload applied.
+	require_return_rights(invoice_doc)
 
 	return_validity_enabled, default_validity_days = _get_return_validity_settings(pos_profile)
 
@@ -582,6 +585,8 @@ def submit_invoice(invoice: str, data: str | dict, submit_in_background: bool = 
 		_guard_saved_invoice(invoice_doc, invoice)
 		pos_profile = invoice_doc.pos_profile
 		invoice_doc.update(invoice)
+		# A saved return draft is checked whatever the payload says (update_invoice checks new ones).
+		require_return_rights(invoice_doc)
 
 		# Populate coupons/offers child tables
 		_set_child_table_from_detail(invoice_doc, "coupons", coupons_detail, _coupon_row_fields)

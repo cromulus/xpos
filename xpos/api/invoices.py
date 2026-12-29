@@ -11,6 +11,7 @@ from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 from frappe.utils.background_jobs import enqueue
 
 from xpos.api import site_hooks
+from xpos.api.auth import require_return_rights
 from xpos.api.delivery import note_typed_miles, refuse_walk_in_delivery, resolve_new_shipping_address
 from xpos.api.exchange import get_currency_precision
 from xpos.api.items import selling_price
@@ -1170,6 +1171,8 @@ def create_invoice(data: str | dict, local_id: str | None = None):
 		return {**_build_invoice_response(doc), "duplicate": True}
 
 	check_may_sell(data.get("pos_profile"), data.get("customer"))
+	# Offline replays too: local_id is the caller's to send.
+	require_return_rights(data)
 	# An address typed at the till while offline is made before the sale ships there.
 	resolve_new_shipping_address(data)
 
@@ -1313,6 +1316,7 @@ def finalize_fiscal_invoice(name: str, fbr_invoice_number: str, doctype: str | N
 
 	if invoice_doc.get("pos_profile") and not is_pos_cashier(frappe.session.user, invoice_doc.pos_profile):
 		frappe.throw(_("Only a cashier can finalize this invoice."), frappe.PermissionError)
+	require_return_rights(invoice_doc)
 
 	fbr.apply_fiscal_number(invoice_doc, fbr_invoice_number)
 	invoice_doc.save(ignore_permissions=True)

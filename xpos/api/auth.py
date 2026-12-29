@@ -119,6 +119,40 @@ def user_has_pos_permission(key: str, user: str | None = None, pos_profile: str 
 	return bool(get_role_permissions(role_name).get(key))
 
 
+def require_return_rights(invoice, user: str | None = None) -> None:
+	"""Refuse a return the till would not offer this user (erpnext-app-qv4d).
+
+	``invoice`` is a cart payload or an invoice document. A return needs the
+	POS Profile's ``allow_return``, the user's ``sale_return`` right for that
+	profile, and the invoice it returns (``return_against``) unless the profile
+	has ``allow_return_without_invoice``. A sale returns at once, reading nothing.
+	Any truthy ``is_return`` counts, even ``"0"``: the invoice builders read it so.
+	"""
+	if not invoice.get("is_return"):
+		return
+	user = user or frappe.session.user
+	profile = invoice.get("pos_profile")
+	settings = (
+		frappe.db.get_value(
+			"POS Profile", profile, ["allow_return", "allow_return_without_invoice"], as_dict=True
+		)
+		if profile
+		else None
+	) or frappe._dict()
+	if not cint(settings.get("allow_return")):
+		frappe.throw(_("POS Profile {0} does not allow returns.").format(profile), frappe.PermissionError)
+	if not user_has_pos_permission("sale_return", user, profile):
+		frappe.throw(
+			_("You are not permitted to make returns at POS Profile {0}.").format(profile),
+			frappe.PermissionError,
+		)
+	if not invoice.get("return_against") and not cint(settings.get("allow_return_without_invoice")):
+		frappe.throw(
+			_("A return at POS Profile {0} must name the original invoice.").format(profile),
+			frappe.PermissionError,
+		)
+
+
 def can_manage_role_permissions(user: str | None = None) -> bool:
 	"""Whether ``user`` may view and edit the POS role permission matrix."""
 	return user_has_pos_permission("manage_role_permissions", user)
