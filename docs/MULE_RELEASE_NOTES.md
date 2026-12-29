@@ -1,6 +1,16 @@
 # Mule City XPOS release notes
 
-## Unreleased (branch fix/server-return-rights): the server enforces return rights (erpnext-app-qv4d)
+## mule-v2.10.1-mc73 (contains mc72)
+
+mc72 + #6 (the server enforces return rights, erpnext-app-qv4d) + #5 (XPOS mounts on
+the ERPNext rail). Pinned by Gaston Sealey.
+
+- **#5 Dock mount:** a standard Dock (`xpos/dock/xpos/xpos.json`, `mount_on: erpnext`)
+  puts *XPOS Setup* (the X POS sidebar) and *Open XPOS* (`/xpos`) on ERPNext's rail.
+  While mounted, XPOS gives up its own Apps-screen slot; Desktop Icon tiles are
+  unaffected. A site can hide the rows in its site-layer Dock.
+
+### #6: the server enforces return rights (erpnext-app-qv4d)
 
 Behaviour change for **every site on this fork, Mule City included**.
 
