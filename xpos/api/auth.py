@@ -119,16 +119,49 @@ def user_has_pos_permission(key: str, user: str | None = None, pos_profile: str 
 	return bool(get_role_permissions(role_name).get(key))
 
 
+def _rows(invoice, field: str) -> list:
+	return [row for row in invoice.get(field) or [] if hasattr(row, "get")]
+
+
+def is_return_invoice(invoice) -> bool:
+	"""Whether a cart payload or invoice document posts a return (erpnext-app-qv4d).
+
+	Any truthy ``is_return`` counts, even ``"0"``: the invoice builders read it
+	so. So does a negative item quantity or payment amount, whatever the flag
+	says: the till sends those only in return mode.
+	"""
+	if invoice.get("is_return"):
+		return True
+	return any(flt(row.get("qty")) < 0 for row in _rows(invoice, "items")) or any(
+		flt(row.get("amount")) < 0 for row in _rows(invoice, "payments")
+	)
+
+
+def _original_invoice(invoice, return_against: str):
+	"""The invoice a return names, loaded only if the caller may read it."""
+	from xpos.api.invoices import get_pos_invoice
+	from xpos.api.utilities import get_invoice_type
+
+	doctype = invoice.get("doctype") or get_invoice_type()
+	# As _validate_return_invoice: a Sales Invoice return may name a POS Invoice sale.
+	if doctype == "Sales Invoice" and not frappe.db.exists(doctype, return_against):
+		if frappe.db.exists("POS Invoice", return_against):
+			doctype = "POS Invoice"
+	return get_pos_invoice(doctype, return_against, "read")
+
+
 def require_return_rights(invoice, user: str | None = None) -> None:
 	"""Refuse a return the till would not offer this user (erpnext-app-qv4d).
 
-	``invoice`` is a cart payload or an invoice document. A return needs the
-	POS Profile's ``allow_return``, the user's ``sale_return`` right for that
-	profile, and the invoice it returns (``return_against``) unless the profile
-	has ``allow_return_without_invoice``. A sale returns at once, reading nothing.
-	Any truthy ``is_return`` counts, even ``"0"``: the invoice builders read it so.
+	``invoice`` is a cart payload or an invoice document; what counts as a
+	return is :func:`is_return_invoice`. A return needs the POS Profile's
+	``allow_return``, the user's ``sale_return`` right for that profile, and the
+	invoice it returns (``return_against``) unless the profile has
+	``allow_return_without_invoice``. A named original must be one the caller
+	may read, sold at the same POS Profile: no return crosses registers. A
+	sale returns at once, reading nothing.
 	"""
-	if not invoice.get("is_return"):
+	if not is_return_invoice(invoice):
 		return
 	user = user or frappe.session.user
 	profile = invoice.get("pos_profile")
@@ -146,9 +179,20 @@ def require_return_rights(invoice, user: str | None = None) -> None:
 			_("You are not permitted to make returns at POS Profile {0}.").format(profile),
 			frappe.PermissionError,
 		)
-	if not invoice.get("return_against") and not cint(settings.get("allow_return_without_invoice")):
+	return_against = invoice.get("return_against")
+	if not return_against:
+		if not cint(settings.get("allow_return_without_invoice")):
+			frappe.throw(
+				_("A return at POS Profile {0} must name the original invoice.").format(profile),
+				frappe.PermissionError,
+			)
+		return
+	original = _original_invoice(invoice, return_against)
+	if original.get("pos_profile") != profile:
 		frappe.throw(
-			_("A return at POS Profile {0} must name the original invoice.").format(profile),
+			_("Invoice {0} was sold at POS Profile {1}; return it there.").format(
+				return_against, original.get("pos_profile")
+			),
 			frappe.PermissionError,
 		)
 

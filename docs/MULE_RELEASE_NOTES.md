@@ -17,6 +17,14 @@ Behaviour change for **every site on this fork, Mule City included**.
   invoice (`return_against`), unless the profile has
   `allow_return_without_invoice` (legacy endpoints; `create_invoice` always
   required it).
+- A named original must be one the user may read and must have been sold at
+  the **same POS Profile**: a return no longer crosses registers (there is no
+  setting for it yet). A site that returns one register's sale at another
+  register loses that.
+- A cart with a negative item quantity or payment amount is treated as a
+  return whatever its `is_return` says (the till sends those only in return
+  mode). A saved return draft is checked as stored before the payload is
+  applied, and a payload that sets `is_return` to 0 on it is refused.
 - Cashiers whose POS Role lacks `sale_return` can no longer post returns
   through the API, and an offline return queued by such a user is refused at
   replay. Each site's POS Role config decides who keeps returns; a site that

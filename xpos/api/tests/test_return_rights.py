@@ -14,7 +14,12 @@ submits a return (``xpos.api.invoices.create_invoice`` and
 2. the user holds ``sale_return`` for that profile (System Manager and
    Administrator hold every right, as for the other rights);
 3. it names the invoice it returns (``return_against``), unless the profile has
-   ``allow_return_without_invoice``.
+   ``allow_return_without_invoice``; a named original must be one the caller
+   may read, sold at the same POS Profile.
+
+A negative item quantity or payment amount makes a return whatever
+``is_return`` says, and a saved return is checked as stored before the payload
+is applied: it cannot be cleared into a sale.
 
 A sale is untouched: nothing is read for it. The database is stubbed, so these
 run on any site:
@@ -58,10 +63,14 @@ class ReturnRightsCase(unittest.TestCase):
 		self.holders = {MANAGER}
 		self.user = CASHIER
 		self.profile_reads = []
+		# Originals the caller may read, by the POS Profile they were sold at.
+		self.originals = {"ACC-SINV-1": PROFILE.name, "ACC-SINV-OTHER": "Other Till"}
 		for target, kwargs in (
 			("frappe.db.get_value", {"side_effect": self._get_value}),
 			("frappe.db.exists", {"return_value": True}),
 			("xpos.api.auth.user_has_pos_permission", {"side_effect": self._has_right}),
+			("xpos.api.invoices.get_pos_invoice", {"side_effect": self._original}),
+			("xpos.api.utilities.get_invoice_type", {"return_value": "Sales Invoice"}),
 		):
 			patcher = patch(target, **kwargs)
 			setattr(self, target.rsplit(".", 1)[-1], patcher.start())
@@ -74,6 +83,11 @@ class ReturnRightsCase(unittest.TestCase):
 				return frappe._dict({field: self.flags.get(field, 0) for field in fieldname})
 			return self.flags.get(fieldname, 0)
 		return None
+
+	def _original(self, doctype, name, ptype="read"):
+		if ptype != "read" or name not in self.originals:
+			raise frappe.PermissionError(f"You are not permitted to access invoice {name}.")
+		return frappe._dict(name=name, doctype=doctype, pos_profile=self.originals[name])
 
 	def _has_right(self, key, user=None, pos_profile=None):
 		return key == "sale_return" and (user or self.user) in self.holders
@@ -137,10 +151,43 @@ class TestRequireReturnRights(ReturnRightsCase):
 		for is_return in (0, None, "", False):
 			with self.subTest(is_return=is_return):
 				auth.require_return_rights(
-					{"pos_profile": PROFILE.name, "is_return": is_return}, user=self.user
+					{
+						"pos_profile": PROFILE.name,
+						"is_return": is_return,
+						"items": [{"item_code": "X", "qty": 2}],
+						"payments": [{"mode_of_payment": "Cash", "amount": 40}],
+					},
+					user=self.user,
 				)
 		self.assertEqual(self.profile_reads, [])
 		self.user_has_pos_permission.assert_not_called()
+
+	def test_negative_a_return_against_another_registers_invoice_is_refused(self):
+		"""No return crosses POS Profiles, not even a manager's."""
+		self.user = MANAGER
+		self.assertIn("return it there", self.refused(lambda: self.check(return_against="ACC-SINV-OTHER")))
+
+	def test_negative_a_return_against_an_invoice_the_caller_may_not_read_is_refused(self):
+		self.user = MANAGER
+		self.assertIn(
+			"not permitted to access", self.refused(lambda: self.check(return_against="ACC-SINV-SECRET"))
+		)
+
+	def test_negative_a_negative_quantity_is_a_return_whatever_the_flag_says(self):
+		for flag in (0, None):
+			with self.subTest(is_return=flag):
+				self.assertIn(
+					"not permitted to make returns",
+					self.refused(lambda: self.check(is_return=flag, items=[{"item_code": "X", "qty": -1}])),
+				)
+
+	def test_negative_a_negative_payment_is_a_return_whatever_the_flag_says(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.check(is_return=0, payments=[{"mode_of_payment": "Cash", "amount": -20}])
+
+	def test_a_managers_negative_lines_with_their_invoice_pass(self):
+		self.user = MANAGER
+		self.check(is_return=0, items=[{"item_code": "X", "qty": -1}])
 
 	def test_negative_a_string_zero_is_checked_as_a_return(self):
 		"""create_invoice's builder makes a return of any truthy is_return, "0" included."""
@@ -244,6 +291,42 @@ class TestLegacyEndpointsCheckReturns(ReturnRightsCase):
 			creation.submit_invoice(json.dumps({"name": self.draft.name}), "{}")
 		self._deduplicate_free_items.assert_not_called()
 
+	def test_negative_submit_invoice_refuses_clearing_is_return_on_a_saved_return(self):
+		"""The stored draft is checked before the payload is applied; is_return=0 cannot skip it."""
+		self.draft.update({"is_return": 1, "return_against": "ACC-SINV-1"})
+		with self.assertRaises(frappe.PermissionError):
+			creation.submit_invoice(json.dumps({"name": self.draft.name, "is_return": 0}), "{}")
+		self.assertEqual(self.draft.is_return, 1)
+		self._deduplicate_free_items.assert_not_called()
+
+	def test_negative_even_a_manager_cannot_turn_a_saved_return_into_a_sale(self):
+		self.as_manager()
+		self.draft.update({"is_return": 1, "return_against": "ACC-SINV-1"})
+		for call in (
+			lambda: creation.submit_invoice(json.dumps({"name": self.draft.name, "is_return": 0}), "{}"),
+			lambda: creation.update_invoice(json.dumps({"name": self.draft.name, "is_return": 0})),
+		):
+			with self.assertRaises(frappe.PermissionError) as refused:
+				call()
+			self.assertIn("cannot be saved as a sale", str(refused.exception))
+		self.assertEqual(self.draft.is_return, 1)
+
+	def test_negative_update_invoice_refuses_clearing_is_return_on_a_saved_return(self):
+		self.draft.update({"is_return": 1, "return_against": "ACC-SINV-1"})
+		with self.assertRaises(frappe.PermissionError):
+			creation.update_invoice(json.dumps({"name": self.draft.name, "is_return": 0}))
+		self.assertEqual(self.draft.is_return, 1)
+
+	def test_negative_update_invoice_refuses_negative_lines_sent_as_a_sale(self):
+		with self.assertRaises(frappe.PermissionError):
+			self.new(is_return=0, items=[{"item_code": "LAYER-PELLET", "qty": -1}])
+		self._get_return_validity_settings.assert_not_called()
+
+	def test_negative_update_invoice_refuses_a_return_against_another_registers_invoice(self):
+		self.as_manager()
+		with self.assertRaises(frappe.PermissionError):
+			self.new(**a_return(return_against="ACC-SINV-OTHER"))
+
 	def test_negative_submit_invoice_refuses_a_new_return_through_update_invoice(self):
 		with self.assertRaises(frappe.PermissionError):
 			creation.submit_invoice(json.dumps({"pos_profile": PROFILE.name, **a_return()}), "{}")
@@ -317,9 +400,27 @@ class TestCreateInvoiceChecksReturns(ReturnRightsCase):
 		with self.assertRaises(PastTheReturnCheck):
 			invoices.create_invoice(self.cart(is_return=1, return_against="ACC-SINV-1"))
 
+	def test_negative_a_negative_quantity_cart_sent_as_a_sale_is_refused(self):
+		"""The offline queue and Pay alike: is_return=0 does not make negative lines a sale."""
+		for local_id in (None, "inv_neg"):
+			with self.subTest(local_id=local_id), self.assertRaises(frappe.PermissionError):
+				invoices.create_invoice(self.cart(is_return=0), local_id=local_id)
+		self._build_invoice_doc.assert_not_called()
+
+	def test_negative_a_return_against_another_registers_invoice_is_refused(self):
+		self.holders.add(CASHIER)
+		with self.assertRaises(frappe.PermissionError):
+			invoices.create_invoice(self.cart(is_return=1, return_against="ACC-SINV-OTHER"))
+		self._build_invoice_doc.assert_not_called()
+
 	def test_a_sale_goes_on_unchecked(self):
 		with self.assertRaises(PastTheReturnCheck):
-			invoices.create_invoice(self.cart(items=[{"item_code": "LAYER-PELLET", "qty": 1, "rate": 20}]))
+			invoices.create_invoice(
+				self.cart(
+					items=[{"item_code": "LAYER-PELLET", "qty": 1, "rate": 20}],
+					payments=[{"mode_of_payment": "Cash", "amount": 20}],
+				)
+			)
 		self.assertEqual(self.profile_reads, [])
 		self.user_has_pos_permission.assert_not_called()
 
@@ -344,7 +445,13 @@ class TestFinalizeFiscalInvoiceChecksReturns(ReturnRightsCase):
 	def setUp(self):
 		super().setUp()
 		self.draft = MagicMock(
-			docstatus=0, pos_profile=PROFILE.name, is_return=1, return_against="ACC-SINV-1"
+			doctype="Sales Invoice",
+			docstatus=0,
+			pos_profile=PROFILE.name,
+			is_return=1,
+			return_against="ACC-SINV-1",
+			items=[],
+			payments=[],
 		)
 		self.draft.get.side_effect = lambda key, default=None: getattr(self.draft, key, default)
 		self.fiscal = MagicMock(side_effect=PastTheReturnCheck)
