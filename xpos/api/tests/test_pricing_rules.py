@@ -49,6 +49,20 @@ class TestReconcileLinePrices(unittest.TestCase):
 		self.assertEqual(result["updates"], [])
 
 
+class TestItemPricingContext(unittest.TestCase):
+	@patch("xpos.api.pricing_rules.recalculate_totals")
+	@patch("erpnext.accounts.doctype.pricing_rule.pricing_rule.get_pricing_rule_for_item", return_value={})
+	def test_rule_lookup_uses_invoice_selling_price_list(self, lookup, _totals):
+		doc = MagicMock(doctype="Sales Invoice", selling_price_list="GS Test Retail")
+		row = MagicMock(rate=100, qty=1)
+		row.as_dict.return_value = {"price_list": "Stale"}
+		doc.items = [row]
+
+		pricing_rules.apply_item_rules(doc)
+
+		self.assertEqual(lookup.call_args.args[0].price_list, "GS Test Retail")
+
+
 class TestPricingRulesIgnored(unittest.TestCase):
 	@patch("xpos.api.pricing_rules.frappe")
 	def test_false_without_a_profile(self, mock_frappe):

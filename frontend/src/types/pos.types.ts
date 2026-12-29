@@ -236,6 +236,8 @@ export interface CartItem extends POSItem {
 	pos_pricing_rules?: string[];
 	/** Per-unit rate after Pricing Rules; kept when a counter discount replaces the rule's. */
 	pos_rule_rate?: number;
+	/** Original rate for repricing and the ERPNext list rate before margin. */
+	pos_rule_prices?: { original: number; list: number };
 	pos_rate_overridden?: boolean;
 	pos_is_free_item?: boolean;
 	pos_free_item_rule?: string;

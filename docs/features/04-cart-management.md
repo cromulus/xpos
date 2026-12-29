@@ -164,3 +164,12 @@ Each tax from the POS Profile's Sales Taxes and Charges template is shown as a s
 - When enabled, each cart item can have its own notes field
 - Useful for preparation instructions (e.g., "no onions", "extra sauce")
 - Saved with each invoice item for reference
+
+### Price-list specific rules
+
+ERPNext filters rules by `price_list` while Sales Invoice stores
+`selling_price_list`. XPOS needs to pass the invoice selection to the native
+per-item engine for quotes, invoices and the cart to agree. No POS Profile
+setting affects this argument mapping. Keep the rules scoped to their list and
+verify dealer discounts and retail margins against native invoices on upgrades.
+Remove this adapter field if ERPNext derives it from the invoice itself.
