@@ -99,6 +99,20 @@ describe("a refused charge at the till", () => {
 		expect(approve.attributes("disabled")).toBeUndefined();
 	});
 
+	it("says so when a reason reaches the limit (a longer pasted one is cut off)", async () => {
+		const wrapper = mount(ManagerOverride, { props: { message: MESSAGE } });
+		await wrapper.get('[data-testid="manager-override"]').trigger("click");
+		await flushPromises();
+		const reason = wrapper.get('[data-testid="manager-override-reason"]');
+		await reason.setValue("x".repeat(99));
+		expect(wrapper.find('[data-testid="manager-override-reason-limit"]').exists()).toBe(false);
+		// The browser stops a paste at maxlength: 100 is what is left of a longer one.
+		await reason.setValue("x".repeat(100));
+		expect(wrapper.get('[data-testid="manager-override-reason-limit"]').text()).toBe(
+			"Keep the reason to 100 characters.",
+		);
+	});
+
 	it("negative: no manager has a PIN yet", async () => {
 		mockedCall.mockResolvedValue([{ user: "ben@mulecity.com", full_name: "Ben", has_pin: false }]);
 		const wrapper = mount(ManagerOverride, { props: { message: MESSAGE } });
