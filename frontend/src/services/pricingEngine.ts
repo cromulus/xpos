@@ -274,10 +274,15 @@ function applyPriceRules(
 	}
 
 	if (result.price_list_rate) {
-		result.rate = round(result.price_list_rate * (1 - result.discount_percentage / 100));
-		if (result.discount_amount) {
-			result.rate = round(result.price_list_rate - result.discount_amount);
+		// ERPNext discounts the rate including margin, keeping price_list_rate unchanged.
+		const margin = result.margin_type === "Percentage"
+			? (result.price_list_rate * result.margin_rate_or_amount) / 100
+			: result.margin_rate_or_amount;
+		const gross = result.price_list_rate + margin;
+		if (margin && result.discount_percentage) {
+			result.discount_amount = (gross * result.discount_percentage) / 100;
 		}
+		result.rate = round(gross - result.discount_amount);
 	}
 	result.discount_amount = round(result.discount_amount);
 	result.discount_percentage = round(result.discount_percentage);

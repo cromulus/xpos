@@ -57,6 +57,18 @@ function line(overrides: Partial<CartPricingLine> = {}): CartPricingLine {
 
 describe("offline pricing engine", () => {
 	describe("item-level price discounts", () => {
+		it("marks up the original list rate offline before discounting", () => {
+			const retail = rule({ margin_type: "Percentage", margin_rate_or_amount: 8 });
+			const item = line({ rate: 5749, price_list_rate: 5749 });
+			const priced = applyPricingRulesToCart([item], CTX, [retail]).updates[0];
+			expect(priced.price_list_rate).toBe(5749);
+			expect(priced.rate).toBe(6208.92);
+			const combined = rule({ margin_type: "Amount", margin_rate_or_amount: 10, discount_percentage: 10 });
+			expect(applyPricingRulesToCart([line()], CTX, [combined]).updates[0]).toMatchObject({
+				rate: 99, discount_amount: 11, discount_percentage: 10,
+			});
+		});
+
 		it("applies a percentage discount", () => {
 			const result = applyPricingRulesToCart([line()], CTX, [rule({ discount_percentage: 10 })]);
 

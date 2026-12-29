@@ -119,6 +119,90 @@ describe("cart pricing rules", () => {
 	});
 
 	describe("applying rule discounts", () => {
+		it("prices each customer from the original list rate, including after a margin", async () => {
+			const cart = useCartStore();
+			cart.addItem(posItem({ rate: 5749 }));
+			const retail = {
+				row_id: cart.items[0].uid, price_list_rate: 5749, rate: 6208.92,
+				discount_percentage: 0, discount_amount: 0, margin_type: "Percentage",
+				margin_rate_or_amount: 8, pricing_rules: ["PR-RETAIL"],
+			};
+			const dealer = {
+				...retail, rate: 4718.78, discount_percentage: 17.92, discount_amount: 1030.22,
+				margin_type: null, margin_rate_or_amount: 0, pricing_rules: ["PR-DEALER"],
+			};
+			cart.setCustomer({ name: "Retail" });
+			resolveCartPricing.mockResolvedValue(pricingResponse({ updates: [retail] }));
+			await cart.applyPricingRules();
+			expect(cart.subtotal).toBe(6208.92);
+			expect(cart.items[0].pos_rule_rate).toBe(6208.92);
+			expect(cart.getReceiptSnapshot("GS Test").items[0].rate).toBe(6208.92);
+			expect(cart.getInvoiceData("POS-PROFILE-1", "SHIFT-1").items[0]).toMatchObject({
+				rate: 5749, price_list_rate: 5749, discount_percentage: 0,
+			});
+			await cart.applyPricingRules();
+			expect(cart.subtotal).toBe(6208.92);
+			cart.setCustomer({ name: "Dealer" });
+			resolveCartPricing.mockResolvedValue(pricingResponse({ updates: [dealer] }));
+			await cart.applyPricingRules();
+			expect(cart.subtotal).toBe(4718.78);
+			expect(cart.items[0].discount_percentage).toBe(17.92);
+			expect(cart.getInvoiceData("POS-PROFILE-1", "SHIFT-1").items[0]).toMatchObject({
+				rate: 5749, price_list_rate: 5749, discount_percentage: 17.92,
+			});
+			cart.setCustomer({ name: "Retail" });
+			resolveCartPricing.mockResolvedValue(pricingResponse({ updates: [retail] }));
+			await cart.applyPricingRules();
+			expect(cart.subtotal).toBe(6208.92);
+			cart.setCustomer(null);
+			resolveCartPricing.mockResolvedValue(pricingResponse());
+			await cart.applyPricingRules();
+			expect(cart.subtotal).toBe(5749);
+			for (const [request] of resolveCartPricing.mock.calls) {
+				expect(request.lines[0]).toMatchObject({ rate: 5749, price_list_rate: 5749 });
+			}
+		});
+
+		it("applies a margin and discount once and respects an edited rate after rule removal", async () => {
+			const cart = useCartStore();
+			cart.addItem(posItem());
+			const update = {
+				row_id: cart.items[0].uid, price_list_rate: 100, rate: 99,
+				discount_percentage: 10, discount_amount: 11, margin_type: "Amount",
+				margin_rate_or_amount: 10, pricing_rules: ["PR-MARGIN"],
+			};
+			resolveCartPricing.mockResolvedValue(pricingResponse({ updates: [update] }));
+			await cart.applyPricingRules();
+			expect(cart.items[0].rate).toBe(110);
+			expect(cart.subtotal).toBe(99);
+			cart.updateItemRate(0, 85);
+			await cart.applyPricingRules();
+			expect(cart.items[0].rate).toBe(85);
+			expect(cart.getInvoiceData("POS-PROFILE-1", "SHIFT-1").items[0].rate).toBe(85);
+			resolveCartPricing.mockResolvedValue(pricingResponse());
+			await cart.applyPricingRules();
+			expect(cart.subtotal).toBe(85);
+		});
+
+		it("converts the base rate when switching units without a server price", async () => {
+			const cart = useCartStore();
+			cart.addItem(posItem());
+			const update = {
+				row_id: cart.items[0].uid, price_list_rate: 100, rate: 108,
+				discount_percentage: 0, discount_amount: 0, margin_type: "Percentage",
+				margin_rate_or_amount: 8, pricing_rules: ["PR-MARGIN"],
+			};
+			resolveCartPricing.mockResolvedValue(pricingResponse({ updates: [update], source: "offline" }));
+			await cart.applyPricingRules();
+			expect(cart.subtotal).toBe(108);
+			mockedCall.mockResolvedValueOnce(undefined);
+			await cart.changeItemUOM(0, { uom: "Half", conversion_factor: 0.5 });
+			expect(cart.items[0]).toMatchObject({ rate: 50, qty: 2 });
+			resolveCartPricing.mockResolvedValue(pricingResponse());
+			await cart.applyPricingRules();
+			expect(cart.subtotal).toBe(100);
+		});
+
 		it("applies a discount returned by the server", async () => {
 			const cart = useCartStore();
 			cart.addItem(posItem());

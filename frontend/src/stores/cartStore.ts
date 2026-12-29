@@ -1065,7 +1065,10 @@ export const useCartStore = defineStore("cart", () => {
 			if (existing) {
 				const addQty = isReturnMode.value ? -Math.abs(qty) : qty;
 				existing.qty += addQty;
-				if (rate) existing.rate = normalizeItemRate(rate);
+				if (rate && !existing.pos_rate_overridden) {
+					existing.rate = normalizeItemRate(rate);
+					existing.pos_rule_prices = undefined;
+				}
 				return { success: true };
 			}
 		}
@@ -1144,6 +1147,7 @@ export const useCartStore = defineStore("cart", () => {
 
 	function updateItemRate(index: number, rate: number): void {
 		items.value[index].rate = normalizeItemRate(rate);
+		items.value[index].pos_rule_prices = undefined;
 		items.value[index].pos_rate_overridden = true;
 	}
 
@@ -1234,7 +1238,8 @@ export const useCartStore = defineStore("cart", () => {
 
 		const originalUOM = item.uom || item.stock_uom;
 		let factor = unit.conversion_factor;
-		let rate = (item.rate / (item.conversion_factor || 1)) * factor;
+		const baseRate = item.pos_rule_prices?.original ?? item.rate;
+		let rate = (baseRate / (item.conversion_factor || 1)) * factor;
 		if (!item.pos_rate_overridden) {
 			try {
 				const priced = await call<{ uom: string; conversion_factor: number; rate: number }>(
@@ -1277,6 +1282,7 @@ export const useCartStore = defineStore("cart", () => {
 		item.uom = unit.uom;
 		item.conversion_factor = factor;
 		item.rate = normalizeItemRate(rate);
+		item.pos_rule_prices = undefined;
 		if (!item.discount_percentage) item.discount_amount = 0;
 		item.pos_pricing_rules = [];
 		item.pos_rule_rate = undefined;
@@ -1493,8 +1499,8 @@ export const useCartStore = defineStore("cart", () => {
 				qty: item.qty,
 				uom: item.uom || item.stock_uom,
 				conversion_factor: item.conversion_factor || 1,
-				rate: item.rate,
-				price_list_rate: item.rate,
+				rate: item.pos_rule_prices?.original ?? item.rate,
+				price_list_rate: item.pos_rule_prices?.original ?? item.rate,
 				warehouse: posStore.warehouse,
 				pricing_rules: item.pos_pricing_rules?.length
 					? JSON.stringify(item.pos_pricing_rules)
@@ -1530,7 +1536,16 @@ export const useCartStore = defineStore("cart", () => {
 
 			if (update && update.pricing_rules.length) {
 				if (!item.pos_rate_overridden && update.price_list_rate) {
-					item.rate = normalizeItemRate(update.price_list_rate);
+					// ERPNext returns a net rate. Add back its per-unit discount for
+					// the gross cart rate, leaving the original list rate for repricing.
+					const gross = update.margin_type
+						? update.rate + (update.discount_amount || 0)
+						: update.price_list_rate;
+					item.pos_rule_prices = {
+						original: item.pos_rule_prices?.original ?? item.rate,
+						list: update.price_list_rate,
+					};
+					item.rate = normalizeItemRate(gross);
 				}
 				// The rule's money discount is per unit; the cart keeps it for the whole line.
 				const unitDiscount = update.discount_percentage ? 0 : update.discount_amount || 0;
@@ -1542,6 +1557,10 @@ export const useCartStore = defineStore("cart", () => {
 					? item.rate * (1 - item.discount_percentage / 100)
 					: item.rate - unitDiscount;
 			} else {
+				if (item.pos_rule_prices) {
+					if (!item.pos_rate_overridden) item.rate = item.pos_rule_prices.original;
+					item.pos_rule_prices = undefined;
+				}
 				if (item.pos_pricing_rules?.length) {
 					item.discount_percentage = 0;
 					item.discount_amount = 0;
@@ -1652,7 +1671,7 @@ export const useCartStore = defineStore("cart", () => {
 					.filter((i) => !i.pos_is_free_item && !i.pos_is_offer)
 					.map(
 						(i) =>
-							`${i.uid}:${i.item_code}:${i.qty}:${i.uom}:${i.rate}:${i.batch_no}:${i.serial_no}`,
+							`${i.uid}:${i.item_code}:${i.qty}:${i.uom}:${i.pos_rule_prices?.original ?? i.rate}:${i.batch_no}:${i.serial_no}`,
 					)
 					.join("|"),
 			].join("~"),
@@ -2404,6 +2423,12 @@ export const useCartStore = defineStore("cart", () => {
 		} as CartItem);
 	}
 
+	// The server uses rate as its list rate and reapplies ERPNext's margin on
+	// save. Keep the displayed gross rate for receipts and original-sale refunds.
+	function invoiceRate(item: CartItem): number {
+		return normalizeItemRate(isReturnMode.value ? item.rate : item.pos_rule_prices?.list ?? item.rate);
+	}
+
 	function getInvoiceData(posProfile: string, posOpeningShift: string): InvoiceData {
 		const data: InvoiceData = {
 			local_id: invoiceLocalId || (invoiceLocalId = newInvoiceId()),
@@ -2416,8 +2441,8 @@ export const useCartStore = defineStore("cart", () => {
 					item_name: item.item_name,
 					local_item_name: item.local_item_name,
 					qty: item.qty,
-					rate: normalizeItemRate(item.rate),
-					price_list_rate: normalizeItemRate(item.rate),
+					rate: invoiceRate(item),
+					price_list_rate: invoiceRate(item),
 					uom: item.uom || item.stock_uom,
 					conversion_factor: item.conversion_factor || 1,
 					discount_percentage: item.discount_percentage,
