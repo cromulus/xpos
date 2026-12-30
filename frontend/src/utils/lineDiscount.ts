@@ -62,13 +62,19 @@ export function perUnitDiscount(lineDiscount: number, qty: number, rate: number,
  * $33.34 shown. The cart then shows $6.64 off and $33.36, which is what the
  * invoice charges (Beads erpnext-app-ialh); it never gives more than was typed.
  */
-export function postableLineDiscount(lineDiscount: number, qty: number, rate: number, precision: number): number {
+export function postableLineDiscount(
+	lineDiscount: number,
+	qty: number,
+	rate: number,
+	precision: number,
+): number {
 	const units = Math.abs(qty);
 	const typed = Math.abs(lineDiscount || 0);
 	if (!typed || !units) return lineDiscount || 0;
 	const shown = Math.round((units * rate - typed + Number.EPSILON) * 100) / 100;
 	const posted = (perUnit: number) => roundTo(postedLine(units, rate, perUnit, precision), 2);
-	if (Math.abs(posted(perUnitDiscount(typed, qty, rate, precision)) - shown) < 0.005 - 1e-7) return lineDiscount;
+	if (Math.abs(posted(perUnitDiscount(typed, qty, rate, precision)) - shown) < 0.005 - 1e-7)
+		return lineDiscount;
 	const step = 10 ** -precision;
 	// The largest per-unit figure at ``precision`` that takes no more off than typed.
 	const below = roundTo(Math.floor(typed / units / step + 1e-9) * step, precision);

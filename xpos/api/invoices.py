@@ -308,7 +308,9 @@ def apply_refund_method(invoice_doc, data: dict, tender_rows: list[dict]) -> Non
 			if is_check_mode(row.get("mode_of_payment")) and not row.get("reference_no"):
 				frappe.throw(_("Write the number of the refund check before saving the return."))
 	elif tender_rows:
-		frappe.throw(_("{0} pays nothing out at the till. Take the payment rows off and try again.").format(_(method)))
+		frappe.throw(
+			_("{0} pays nothing out at the till. Take the payment rows off and try again.").format(_(method))
+		)
 	if invoice_doc.meta.has_field(REFUND_METHOD_FIELD):
 		invoice_doc.set(REFUND_METHOD_FIELD, method)
 
@@ -403,7 +405,15 @@ def _sales_order_line(row):
 	so_detail = row.get("so_detail")
 	if not so_detail:
 		return None
-	fields = ["parent", "item_code", "rate", "price_list_rate", "discount_percentage", "discount_amount", "docstatus"]
+	fields = [
+		"parent",
+		"item_code",
+		"rate",
+		"price_list_rate",
+		"discount_percentage",
+		"discount_amount",
+		"docstatus",
+	]
 	# A site's order-line fields the order row is the authority for (xpos_order_line_server_fields).
 	meta = frappe.get_meta("Sales Order Item")
 	fields += [field for field in site_hooks.order_line_server_fields() if meta.has_field(field)]
@@ -514,7 +524,12 @@ def _engine_rates(invoice_doc, pos, lines) -> list[float]:
 	"""The pricing engine's rate for each line, or its list rate."""
 	from erpnext.stock.get_item_details import get_conversion_factor
 
-	from xpos.api.pricing_rules import apply_item_rules, build_invoice_context, enrich_lines, pricing_rules_ignored
+	from xpos.api.pricing_rules import (
+		apply_item_rules,
+		build_invoice_context,
+		enrich_lines,
+		pricing_rules_ignored,
+	)
 
 	list_rates = [flt(row.price_list_rate) for row in lines]
 	if not lines or pricing_rules_ignored(pos.name):
@@ -525,7 +540,8 @@ def _engine_rates(invoice_doc, pos, lines) -> list[float]:
 				"item_code": row.item_code,
 				"qty": row.qty,
 				"uom": row.uom,
-				"conversion_factor": get_conversion_factor(row.item_code, row.uom).get("conversion_factor") or 1,
+				"conversion_factor": get_conversion_factor(row.item_code, row.uom).get("conversion_factor")
+				or 1,
 				"price_list_rate": row.price_list_rate,
 				"rate": row.price_list_rate,
 				"warehouse": row.warehouse,
@@ -945,7 +961,13 @@ def _build_invoice_doc(data: dict, local_id: str | None = None, keep_zero_modes=
 
 		max_discount = flt(pos.get("max_discount_percentage_allowed", 0))
 		# An order's own discount was agreed at the desk, not typed at the till.
-		if max_discount > 0 and disc_pct > max_discount and not is_free_item and not order_line and not source_row:
+		if (
+			max_discount > 0
+			and disc_pct > max_discount
+			and not is_free_item
+			and not order_line
+			and not source_row
+		):
 			frappe.throw(
 				_("Item {0}: Discount {1}% exceeds maximum allowed {2}%").format(
 					item_data.get("item_code"), disc_pct, max_discount
@@ -1179,9 +1201,7 @@ def create_invoice(data: str | dict, local_id: str | None = None):
 	invoice_doc, pos, doctype, is_existing_draft = _build_invoice_doc(data, local_id)
 	# Checked here, not in _build_invoice_doc: preview_invoice shares the builder
 	# and runs before the cashier reaches Pay.
-	cashier_note = apply_pos_cashier(
-		invoice_doc, pos, data.get("pos_cashier"), replay=replaying_offline_sale
-	)
+	cashier_note = apply_pos_cashier(invoice_doc, pos, data.get("pos_cashier"), replay=replaying_offline_sale)
 	submit_in_background = cint(data.get("submit_in_background", 0))
 
 	try:
@@ -2437,9 +2457,9 @@ def search_invoices_for_repeat(
 	# Match the fields promised by the counter's search box; keep company/status
 	# constraints separate so the OR cannot include another company's invoices.
 	term = search_term.strip()
-	or_filters = [
-		[field, "like", f"%{term}%"] for field in ("name", "customer", "customer_name")
-	] if term else []
+	or_filters = (
+		[[field, "like", f"%{term}%"] for field in ("name", "customer", "customer_name")] if term else []
+	)
 	if customer:
 		filters["customer"] = customer
 	if from_date and to_date:
@@ -2562,4 +2582,3 @@ def get_invoice_for_repeat(invoice_name: str, pos_profile: str = "", doctype: st
 		"currency": doc.currency,
 		"items": items,
 	}
-

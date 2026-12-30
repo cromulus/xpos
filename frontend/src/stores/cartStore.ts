@@ -103,7 +103,16 @@ function parseRuleName(value: unknown): string | undefined {
 /** What ``xpos.api.invoices.preview_invoice`` returns, keyed to the cart it priced. */
 interface ServerPreview {
 	key: string;
-	items: { item_code: string; item_name: string; description?: string; qty: number; uom: string; rate: number; amount: number; stored_grain?: number }[];
+	items: {
+		item_code: string;
+		item_name: string;
+		description?: string;
+		qty: number;
+		uom: string;
+		rate: number;
+		amount: number;
+		stored_grain?: number;
+	}[];
 	taxes: { description: string; rate: number; tax_amount: number }[];
 	net_total: number;
 	grand_total: number;
@@ -171,7 +180,11 @@ class OfflineTaxMissing extends Error {}
  * Taxable to Farm since). The per-customer context is the fallback, for a row
  * synced before categories were. Null when neither is on this till.
  */
-async function offlineTaxContext(profile: string, buyer: string, row: { tax_category?: string | null } | null): Promise<any | null> {
+async function offlineTaxContext(
+	profile: string,
+	buyer: string,
+	row: { tax_category?: string | null } | null,
+): Promise<any | null> {
 	const own = await getCachedTaxContext(profile, buyer);
 	const synced = row && "tax_category" in row ? row : await getCustomer(buyer).catch(() => null);
 	if (synced && "tax_category" in synced) {
@@ -213,15 +226,20 @@ function serverUnavailable(error: unknown): boolean {
  * No buyer (empty string) is taxed like a customer with no tax category: the
  * server answers with the walk-in's taxes, and offline the "" category's.
  */
-async function buyerTaxContext(profile: string, buyer: string, row: { tax_category?: string | null } | null,
-	stale: () => boolean): Promise<any | null> {
-	const kept = () => buyer ? offlineTaxContext(profile, buyer, row) : getCachedCategoryTaxContext(profile, "");
+async function buyerTaxContext(
+	profile: string,
+	buyer: string,
+	row: { tax_category?: string | null } | null,
+	stale: () => boolean,
+): Promise<any | null> {
+	const kept = () =>
+		buyer ? offlineTaxContext(profile, buyer, row) : getCachedCategoryTaxContext(profile, "");
 	// The site's tax_context (xpos_site), else XPOS's own (ERPNext's party resolution).
 	const method = siteMethod("tax_context");
 	// A site that turned the lookup off taxes by the POS Profile's template, as upstream XPOS does.
 	if (!method) return null;
 	const ask = async () => {
-		const context = await call<any>(method, {customer: buyer || null, pos_profile: profile});
+		const context = await call<any>(method, { customer: buyer || null, pos_profile: profile });
 		if (buyer) cacheTaxContext(profile, buyer, context).catch(() => {});
 		return context;
 	};
@@ -233,7 +251,10 @@ async function buyerTaxContext(profile: string, buyer: string, row: { tax_catego
 			const context = await kept();
 			if (context) return context;
 			// No buyer offline and nothing kept: the walk-in is put on next, and taxed then.
-			if (offline) { if (!buyer) return null; throw new OfflineTaxMissing(); }
+			if (offline) {
+				if (!buyer) return null;
+				throw new OfflineTaxMissing();
+			}
 		}
 		await new Promise((resolve) => setTimeout(resolve, buyerTaxTiming.retryMs));
 		if (stale()) return null;
@@ -266,49 +287,65 @@ export const useCartStore = defineStore("cart", () => {
 	const discountPercentage = ref(0);
 	const discountAmount = ref(0);
 	const showPaymentDialog = ref(false);
-  const buyerTaxPending = ref(false);
-  const buyerTaxError = ref("");
-  const buyerTaxCategory = ref("");
-  // Why the buyer is tax-exempt (Mule City), for the counter's customer bar.
-  const buyerTaxExemptReason = ref("");
-  let buyerTaxRequest = 0;
-  // Bumped by retryTaxLookup(): the watch below looks the buyer's taxes up again.
-  const buyerTaxRetry = ref(0);
-  /** Look the buyer's taxes up again (the Retry next to a failed lookup). */
-  function retryTaxLookup(): void { buyerTaxRetry.value++; }
-  watch(() => [customer.value?.name, posStore.profileName, buyerTaxRetry.value] as const, async ([buyer, profile]) => {
-    if (!profile) return;
-    const request = ++buyerTaxRequest;
-    buyerTaxPending.value = true;
-    buyerTaxError.value = "";
-    buyerTaxExemptReason.value = "";
-    showPaymentDialog.value = false;
-    try {
-      // No buyer is taxed at the default rate (the walk-in's, MuleCity-s9jt),
-      // never left with the last customer's taxes or none.
-      const context = await buyerTaxContext(String(profile), buyer ? String(buyer) : "", customer.value,
-        () => request !== buyerTaxRequest);
-      const offlineContext = !isOnline();
-      if (request !== buyerTaxRequest || !context) return;
-      posStore.taxes = context.taxes;
-      buyerTaxCategory.value = context.tax_category || "";
-      buyerTaxExemptReason.value = context.tax_exempt_reason || "";
-      // A customer's item overrides must not survive a buyer change.
-      // Offline, the items keep the templates they were added with.
-      for (const item of offlineContext ? [] : items.value) {
-        const tax = await call<any>("xpos.api.taxes.get_item_tax_template", {item_code: item.item_code, company: posStore.companyName, tax_category: buyerTaxCategory.value});
-        if (request !== buyerTaxRequest) return;
-        item.item_tax_template = tax.item_tax_template || undefined;
-        item.item_tax_map = tax.item_tax_map || {};
-      }
-    } catch (error) {
-      if (request === buyerTaxRequest) {
-        buyerTaxError.value = error instanceof OfflineTaxMissing
-          ? "No tax information for this customer on this till yet. Go online once, or ring them up at the desk."
-          : "Tax lookup failed for this customer. Press Retry before taking payment.";
-      }
-    } finally { if (request === buyerTaxRequest) buyerTaxPending.value = false; }
-  });
+	const buyerTaxPending = ref(false);
+	const buyerTaxError = ref("");
+	const buyerTaxCategory = ref("");
+	// Why the buyer is tax-exempt (Mule City), for the counter's customer bar.
+	const buyerTaxExemptReason = ref("");
+	let buyerTaxRequest = 0;
+	// Bumped by retryTaxLookup(): the watch below looks the buyer's taxes up again.
+	const buyerTaxRetry = ref(0);
+	/** Look the buyer's taxes up again (the Retry next to a failed lookup). */
+	function retryTaxLookup(): void {
+		buyerTaxRetry.value++;
+	}
+	watch(
+		() => [customer.value?.name, posStore.profileName, buyerTaxRetry.value] as const,
+		async ([buyer, profile]) => {
+			if (!profile) return;
+			const request = ++buyerTaxRequest;
+			buyerTaxPending.value = true;
+			buyerTaxError.value = "";
+			buyerTaxExemptReason.value = "";
+			showPaymentDialog.value = false;
+			try {
+				// No buyer is taxed at the default rate (the walk-in's, MuleCity-s9jt),
+				// never left with the last customer's taxes or none.
+				const context = await buyerTaxContext(
+					String(profile),
+					buyer ? String(buyer) : "",
+					customer.value,
+					() => request !== buyerTaxRequest,
+				);
+				const offlineContext = !isOnline();
+				if (request !== buyerTaxRequest || !context) return;
+				posStore.taxes = context.taxes;
+				buyerTaxCategory.value = context.tax_category || "";
+				buyerTaxExemptReason.value = context.tax_exempt_reason || "";
+				// A customer's item overrides must not survive a buyer change.
+				// Offline, the items keep the templates they were added with.
+				for (const item of offlineContext ? [] : items.value) {
+					const tax = await call<any>("xpos.api.taxes.get_item_tax_template", {
+						item_code: item.item_code,
+						company: posStore.companyName,
+						tax_category: buyerTaxCategory.value,
+					});
+					if (request !== buyerTaxRequest) return;
+					item.item_tax_template = tax.item_tax_template || undefined;
+					item.item_tax_map = tax.item_tax_map || {};
+				}
+			} catch (error) {
+				if (request === buyerTaxRequest) {
+					buyerTaxError.value =
+						error instanceof OfflineTaxMissing
+							? "No tax information for this customer on this till yet. Go online once, or ring them up at the desk."
+							: "Tax lookup failed for this customer. Press Retry before taking payment.";
+				}
+			} finally {
+				if (request === buyerTaxRequest) buyerTaxPending.value = false;
+			}
+		},
+	);
 
 	// Server-priced ticket (MuleCity-9f4). Save-time rules can change a cart after the
 	// register priced it (a grain depositor's own grain goes on a $0 line), so before
@@ -337,7 +374,9 @@ export const useCartStore = defineStore("cart", () => {
 	const payBalanceSettings = ref<PayBalanceSettings | null>(null);
 	const payBalance = ref<{ amount: number } | null>(null);
 	const showPayBalanceDialog = ref(false);
-	const hasPayBalance = computed(() => !isReturnMode.value && !!payBalance.value && payBalance.value.amount > 0);
+	const hasPayBalance = computed(
+		() => !isReturnMode.value && !!payBalance.value && payBalance.value.amount > 0,
+	);
 	const payBalanceAmount = computed(() => (hasPayBalance.value ? payBalance.value!.amount : 0));
 	const returnAgainst = ref("");
 	const returnItemCodes = ref<string[]>([]);
@@ -373,9 +412,15 @@ export const useCartStore = defineStore("cart", () => {
 	const activeDelivery = computed(() => {
 		const address = shippingAddress.value;
 		if (!address) return null;
-		if (deliveryItemCode.value && !items.value.some((i) => i.item_code === deliveryItemCode.value)) return null;
+		if (deliveryItemCode.value && !items.value.some((i) => i.item_code === deliveryItemCode.value))
+			return null;
 		const miles = deliveryQuote.value?.miles ?? address.miles ?? null;
-		return { address, quote: deliveryQuote.value, miles: miles && miles > 0 ? miles : null, milesSource: deliveryMilesSource.value };
+		return {
+			address,
+			quote: deliveryQuote.value,
+			miles: miles && miles > 0 ? miles : null,
+			milesSource: deliveryMilesSource.value,
+		};
 	});
 	const settingsStore = useSettingsStore();
 
@@ -510,9 +555,7 @@ export const useCartStore = defineStore("cart", () => {
 			let remaining = discount;
 			itemNets.forEach((line, i) => {
 				const share =
-					i === itemNets.length - 1
-						? remaining
-						: money((discount * line.net) / subtotal.value);
+					i === itemNets.length - 1 ? remaining : money((discount * line.net) / subtotal.value);
 				line.net -= share;
 				remaining -= share;
 			});
@@ -611,12 +654,16 @@ export const useCartStore = defineStore("cart", () => {
 		const posStore = usePosStore();
 		// A cart with custom mix orders: today's ticket, plus the orders when paid now.
 		if (counterQuote.value && counterQuote.value.key === previewKey.value) {
-			return counterQuote.value.ticket_due + (mixPayMode.value === "now" ? counterQuote.value.orders_total : 0);
+			return (
+				counterQuote.value.ticket_due +
+				(mixPayMode.value === "now" ? counterQuote.value.orders_total : 0)
+			);
 		}
 		if (serverPreview.value && serverPreview.value.key === previewKey.value) {
 			// The same settlements the cart's own total takes off below.
 			let due = serverPreview.value.amount_due;
-			if (!isReturnMode.value && redeemLoyaltyPoints.value && loyaltyAmount.value > 0) due -= loyaltyAmount.value;
+			if (!isReturnMode.value && redeemLoyaltyPoints.value && loyaltyAmount.value > 0)
+				due -= loyaltyAmount.value;
 			if (!isReturnMode.value && writeOffAmount.value > 0) due -= writeOffAmount.value;
 			return due;
 		}
@@ -790,7 +837,8 @@ export const useCartStore = defineStore("cart", () => {
 						(item: CartItem) =>
 							Number(item.is_made_to_order) === 1 &&
 							!(item as any).so_detail &&
-							item.qty * (item.conversion_factor || 1) > Math.max(item.actual_qty ?? 0, 0) + STOCK_QTY_TOLERANCE,
+							item.qty * (item.conversion_factor || 1) >
+								Math.max(item.actual_qty ?? 0, 0) + STOCK_QTY_TOLERANCE,
 					)
 					.map((item: CartItem) => item.uid),
 			),
@@ -851,17 +899,21 @@ export const useCartStore = defineStore("cart", () => {
 	// An order line's pickup day starts at the delivery day, else the ready date: at
 	// once when it is known, when the site answers otherwise (unless the clerk picked
 	// a day meanwhile). Sync: a cart cleared and refilled in one tick gets it too.
-	watch(hasOrderLines, (has) => {
-		if (!has || pickupDate.value) return;
-		const delivery = activeDelivery.value && deliveryDate.value;
-		if (delivery || !readyDateToAsk()) {
-			pickupDate.value = delivery || defaultReadyDate();
-			return;
-		}
-		void loadDefaultReadyDate().then((day) => {
-			if (hasOrderLines.value && !pickupDate.value) pickupDate.value = day;
-		});
-	}, { flush: "sync" });
+	watch(
+		hasOrderLines,
+		(has) => {
+			if (!has || pickupDate.value) return;
+			const delivery = activeDelivery.value && deliveryDate.value;
+			if (delivery || !readyDateToAsk()) {
+				pickupDate.value = delivery || defaultReadyDate();
+				return;
+			}
+			void loadDefaultReadyDate().then((day) => {
+				if (hasOrderLines.value && !pickupDate.value) pickupDate.value = day;
+			});
+		},
+		{ flush: "sync" },
+	);
 
 	function canAddItem(item: POSItem): { allowed: boolean; message?: string } {
 		return checkAvailability(item, 1, (item as CartItem).conversion_factor || 1, item.batch_no);
@@ -954,10 +1006,16 @@ export const useCartStore = defineStore("cart", () => {
 	 * would post at nothing, so the reason is shown instead. Ordering needs the
 	 * server, so an offline till takes only made bags it has on hand.
 	 */
-	function madeToOrderRefusal(item: POSItem, qty: number, rate: number, conversionFactor = 1): string | undefined {
+	function madeToOrderRefusal(
+		item: POSItem,
+		qty: number,
+		rate: number,
+		conversionFactor = 1,
+	): string | undefined {
 		if (Number(item.is_made_to_order) !== 1 || isReturnMode.value) return undefined;
 		if (!(Number(rate) > 0)) {
-			if (item.price_error) return __("{0} can't be priced: {1}", [item.item_name, String(item.price_error)]);
+			if (item.price_error)
+				return __("{0} can't be priced: {1}", [item.item_name, String(item.price_error)]);
 			return isOnline()
 				? __("{0} has no price. Check its recipe at the desk.", [item.item_name])
 				: __("{0} can't be priced offline. Go online to sell it.", [item.item_name]);
@@ -971,7 +1029,8 @@ export const useCartStore = defineStore("cart", () => {
 
 	function addItem(item: POSItem, qty = 1): { success: boolean; message?: string } {
 		if (isPayBalanceCode(item.item_code)) return openPayBalance();
-		if (!Number.isFinite(qty) || qty <= 0) return { success: false, message: __("Enter a positive quantity") };
+		if (!Number.isFinite(qty) || qty <= 0)
+			return { success: false, message: __("Enter a positive quantity") };
 		if (
 			isReturnMode.value &&
 			returnItemCodes.value.length > 0 &&
@@ -980,10 +1039,20 @@ export const useCartStore = defineStore("cart", () => {
 			return { success: false, message: __("This item is not in the original invoice") };
 		}
 
-		const orderRefusal = madeToOrderRefusal(item, qty, item.rate || 0, (item as CartItem).conversion_factor || 1);
+		const orderRefusal = madeToOrderRefusal(
+			item,
+			qty,
+			item.rate || 0,
+			(item as CartItem).conversion_factor || 1,
+		);
 		if (orderRefusal) return { success: false, message: orderRefusal };
 
-		const stockCheck = checkAvailability(item, qty, (item as CartItem).conversion_factor || 1, item.batch_no);
+		const stockCheck = checkAvailability(
+			item,
+			qty,
+			(item as CartItem).conversion_factor || 1,
+			item.batch_no,
+		);
 		if (!stockCheck.allowed && !isReturnMode.value) {
 			return { success: false, message: stockCheck.message };
 		}
@@ -995,7 +1064,7 @@ export const useCartStore = defineStore("cart", () => {
 				i.uom === (item.uom || item.stock_uom) &&
 				// Separate source rows keep their own agreed price and recipe.
 				lineIdentityFields().every(
-					field => ((i as any)[field] || "") === ((item as any)[field] || ""),
+					(field) => ((i as any)[field] || "") === ((item as any)[field] || ""),
 				) &&
 				!i.serial_no &&
 				!i.batch_no,
@@ -1005,7 +1074,7 @@ export const useCartStore = defineStore("cart", () => {
 			existing.qty += isReturnMode.value ? -qty : qty;
 		} else {
 			items.value.push({
-                ...orderLineFields(item),
+				...orderLineFields(item),
 				uid: nextRowId(),
 				item_code: item.item_code,
 				item_name: item.item_name,
@@ -1831,12 +1900,12 @@ export const useCartStore = defineStore("cart", () => {
 		return cart;
 	}
 
-
 	/** The server's lines differ from the cart's (e.g. a $0 stored-grain line was added). */
 	const serverLinesDiffer = computed(() => {
 		const preview = serverPreview.value;
 		if (!preview || preview.key !== previewKey.value) return false;
-		const line = (code: string, qty: number, rate: number) => `${code}:${+qty.toFixed(3)}:${+rate.toFixed(6)}`;
+		const line = (code: string, qty: number, rate: number) =>
+			`${code}:${+qty.toFixed(3)}:${+rate.toFixed(6)}`;
 		const cart = items.value.map((i) => line(i.item_code, i.qty, i.rate)).join("|");
 		return cart !== preview.items.map((i) => line(i.item_code, i.qty, i.rate)).join("|");
 	});
@@ -1872,8 +1941,14 @@ export const useCartStore = defineStore("cart", () => {
 		if (!buyerTaxPending.value) return Promise.resolve();
 		return new Promise((resolve) => {
 			const timer = setTimeout(done, ms);
-			const stop = watch(buyerTaxPending, (pending) => { if (!pending) done(); });
-			function done() { clearTimeout(timer); stop(); resolve(); }
+			const stop = watch(buyerTaxPending, (pending) => {
+				if (!pending) done();
+			});
+			function done() {
+				clearTimeout(timer);
+				stop();
+				resolve();
+			}
 		});
 	}
 
@@ -1896,7 +1971,9 @@ export const useCartStore = defineStore("cart", () => {
 				const result = await call<Omit<ServerPreview, "key">>("xpos.api.invoices.preview_invoice", {
 					data: JSON.stringify(previewPayload()),
 				});
-				await prepareVfdPickup(getInvoiceData(posStore.profileName, posStore.posOpeningShift?.name || ""));
+				await prepareVfdPickup(
+					getInvoiceData(posStore.profileName, posStore.posOpeningShift?.name || ""),
+				);
 				serverPreview.value = { ...result, key };
 				// The cart or buyer changed while the server was pricing it: press Pay again.
 				if (key !== previewKey.value || buyerTaxPending.value || buyerTaxError.value) return;
@@ -1952,7 +2029,9 @@ export const useCartStore = defineStore("cart", () => {
 			if (fromShelf > STOCK_QTY_TOLERANCE) {
 				// The rest of the line sells today from made bags: the ticket prices it.
 				const at = ticketLines.findIndex(
-					(row) => row.item_code === item.item_code && Math.abs(row.qty - fromShelf) <= STOCK_QTY_TOLERANCE,
+					(row) =>
+						row.item_code === item.item_code &&
+						Math.abs(row.qty - fromShelf) <= STOCK_QTY_TOLERANCE,
 				);
 				if (at < 0) continue;
 				amount += ticketLines[at].amount;
@@ -1976,7 +2055,11 @@ export const useCartStore = defineStore("cart", () => {
 		if (!uid || !quote || !quoteCurrent.value) return null;
 		const index = items.value.findIndex((item) => item.uid === uid);
 		if (index < 0) return null;
-		return (quote.orders || []).find((o) => o.line_index === index && o.item_code === items.value[index].item_code) || null;
+		return (
+			(quote.orders || []).find(
+				(o) => o.line_index === index && o.item_code === items.value[index].item_code,
+			) || null
+		);
 	}
 
 	/**
@@ -1999,7 +2082,9 @@ export const useCartStore = defineStore("cart", () => {
 	const deskUsers = ref<{ user: string; name: string }[]>([]);
 	async function loadDeskUsers(): Promise<{ user: string; name: string }[]> {
 		if (!deskUsers.value.length) {
-			deskUsers.value = await call<{ user: string; name: string }[]>(requireSiteMethod("mix.desk_users"));
+			deskUsers.value = await call<{ user: string; name: string }[]>(
+				requireSiteMethod("mix.desk_users"),
+			);
 		}
 		return deskUsers.value;
 	}
@@ -2031,7 +2116,9 @@ export const useCartStore = defineStore("cart", () => {
 	}
 
 	/** Pay waits for the site's price of the mix orders: it never charges the cart's own sum. */
-	const mixPriceChecking = computed(() => hasOrderLines.value && mixCheckPending.value && !quoteCurrent.value);
+	const mixPriceChecking = computed(
+		() => hasOrderLines.value && mixCheckPending.value && !quoteCurrent.value,
+	);
 
 	/** The summary's subtotal: each mix line at the site's price once it has one. */
 	const summarySubtotal = computed(() => {
@@ -2090,9 +2177,12 @@ export const useCartStore = defineStore("cart", () => {
 		mixCheckPending.value = true;
 		try {
 			const result = await withPullCalculation<Omit<CounterQuote, "key">>(
-				requireSiteMethod("mix.check"), JSON.stringify(previewPayload()),
+				requireSiteMethod("mix.check"),
+				JSON.stringify(previewPayload()),
 				() => request === mixCheckRequest && key === previewKey.value,
-				value => { mixCalculationPending.value = value; },
+				(value) => {
+					mixCalculationPending.value = value;
+				},
 			);
 			if (request !== mixCheckRequest) return;
 			if (key === previewKey.value) counterQuote.value = { ...result, key };
@@ -2110,15 +2200,27 @@ export const useCartStore = defineStore("cart", () => {
 	 * The cart key handles local size/ingredient edits immediately. */
 	async function validateMixPulls(): Promise<void> {
 		const quote = counterQuote.value;
-		if (!quoteCurrent.value || !quote?.pull_job_keys?.length || mixCalculationPending.value || showPaymentDialog.value || !isOnline()) return;
+		if (
+			!quoteCurrent.value ||
+			!quote?.pull_job_keys?.length ||
+			mixCalculationPending.value ||
+			showPaymentDialog.value ||
+			!isOnline()
+		)
+			return;
 		try {
-			const states = await call<Record<string, {current: boolean; acceptable: boolean | null}>>(
-				requireSiteMethod("mix.validate_jobs"), {keys: quote.pull_job_keys},
+			const states = await call<Record<string, { current: boolean; acceptable: boolean | null }>>(
+				requireSiteMethod("mix.validate_jobs"),
+				{ keys: quote.pull_job_keys },
 			);
 			if (counterQuote.value !== quote || !quoteCurrent.value) return;
-			if (quote.pull_job_keys.some(key => !states[key]?.current || states[key]?.acceptable === false)) {
+			if (
+				quote.pull_job_keys.some((key) => !states[key]?.current || states[key]?.acceptable === false)
+			) {
 				counterQuote.value = null;
-				mixCheckError.value = __("Pull list is out of date. The formula or mixer rules changed. Recheck the order before paying.");
+				mixCheckError.value = __(
+					"Pull list is out of date. The formula or mixer rules changed. Recheck the order before paying.",
+				);
 				mixCheckAnswered.value = true;
 			}
 		} catch {
@@ -2155,7 +2257,9 @@ export const useCartStore = defineStore("cart", () => {
 		if (mixCalculationPending.value) return;
 		serverPreviewError.value = "";
 		if (!isOnline()) {
-			serverPreviewError.value = __("Custom mixes can't be ordered offline. Go online, or take the order at the desk.");
+			serverPreviewError.value = __(
+				"Custom mixes can't be ordered offline. Go online, or take the order at the desk.",
+			);
 			return;
 		}
 		if (!pickupDate.value) {
@@ -2166,9 +2270,12 @@ export const useCartStore = defineStore("cart", () => {
 		serverPreviewPending.value = true;
 		try {
 			const result = await withPullCalculation<Omit<CounterQuote, "key">>(
-				requireSiteMethod("mix.quote"), JSON.stringify(previewPayload()),
+				requireSiteMethod("mix.quote"),
+				JSON.stringify(previewPayload()),
 				() => key === previewKey.value,
-				value => { mixCalculationPending.value = value; },
+				(value) => {
+					mixCalculationPending.value = value;
+				},
 			);
 			if (key !== previewKey.value) return;
 			counterQuote.value = { ...result, key };
@@ -2257,7 +2364,7 @@ export const useCartStore = defineStore("cart", () => {
 					}
 
 					items.value.push({
-                        ...orderLineFields(item),
+						...orderLineFields(item),
 						uid: nextRowId(),
 						item_code: item.item_code,
 						item_name: item.item_name,
@@ -2288,8 +2395,16 @@ export const useCartStore = defineStore("cart", () => {
 			}
 			if (result.shipping_address_name) {
 				const miles = Number(result.pos_delivery_miles) || null;
-				shippingAddress.value = { name: result.shipping_address_name, address_line1: "", city: "", miles, miles_source: null };
-				deliveryMilesSource.value = miles ? ((result.pos_delivery_miles_source as DeliveryMilesSource) || "address") : null;
+				shippingAddress.value = {
+					name: result.shipping_address_name,
+					address_line1: "",
+					city: "",
+					miles,
+					miles_source: null,
+				};
+				deliveryMilesSource.value = miles
+					? (result.pos_delivery_miles_source as DeliveryMilesSource) || "address"
+					: null;
 			}
 
 			if (result.additional_discount_percentage) {
@@ -2351,7 +2466,7 @@ export const useCartStore = defineStore("cart", () => {
 	function pushInvoiceLines(lines: InvoiceLine[]): void {
 		for (const item of restorePayBalance(lines)) {
 			items.value.push({
-                ...orderLineFields(item),
+				...orderLineFields(item),
 				uid: nextRowId(),
 				item_code: item.item_code,
 				item_name: item.item_name,
@@ -2397,7 +2512,11 @@ export const useCartStore = defineStore("cart", () => {
 	 * join the cart as it is. The cart's customer stays; a cart with none (or the
 	 * walk-in) takes the purchase's customer.
 	 */
-	function addFromInvoice(invoiceData: { customer: string; customer_name: string; items: InvoiceLine[] }): void {
+	function addFromInvoice(invoiceData: {
+		customer: string;
+		customer_name: string;
+		items: InvoiceLine[];
+	}): void {
 		const current = customer.value?.name;
 		if (!current || current === usePosStore().defaultCustomer) {
 			customer.value = { name: invoiceData.customer, customer_name: invoiceData.customer_name };
@@ -2446,7 +2565,7 @@ export const useCartStore = defineStore("cart", () => {
 	// The server uses rate as its list rate and reapplies ERPNext's margin on
 	// save. Keep the displayed gross rate for receipts and original-sale refunds.
 	function invoiceRate(item: CartItem): number {
-		return normalizeItemRate(isReturnMode.value ? item.rate : item.pos_rule_prices?.list ?? item.rate);
+		return normalizeItemRate(isReturnMode.value ? item.rate : (item.pos_rule_prices?.list ?? item.rate));
 	}
 
 	function getInvoiceData(posProfile: string, posOpeningShift: string): InvoiceData {
@@ -2456,7 +2575,7 @@ export const useCartStore = defineStore("cart", () => {
 			customer: customer.value?.name || "",
 			items: items.value.map(
 				(item: CartItem): InvoiceItem => ({
-                    ...orderLineFields(item),
+					...orderLineFields(item),
 					item_code: item.item_code,
 					item_name: item.item_name,
 					local_item_name: item.local_item_name,
@@ -2537,7 +2656,8 @@ export const useCartStore = defineStore("cart", () => {
 		// Sales, returns and counter orders keep the cart's note (MuleCity-qajl.7); blank sends none.
 		if (orderNotes.value.trim()) data.pos_notes = orderNotes.value.trim();
 		// The day belongs to a delivery: a pickup sale (or one whose delivery line was removed) has none.
-		if (deliveryDate.value && (activeDelivery.value || selectedDeliveryCharge.value)) data.pos_delivery_date = deliveryDate.value;
+		if (deliveryDate.value && (activeDelivery.value || selectedDeliveryCharge.value))
+			data.pos_delivery_date = deliveryDate.value;
 		if (salesPerson.value) data.sales_person = salesPerson.value;
 
 		if (redeemLoyaltyPoints.value) {
@@ -2612,8 +2732,13 @@ export const useCartStore = defineStore("cart", () => {
 				local_id: address.name,
 			};
 		else if (address)
-			data.xpos_new_shipping_address = { address_line1: address.address_line1, city: address.city, miles: address.miles || 0 };
-		if (address && deliveryQuote.value) data.xpos_delivery = { ...deliveryQuote.value, address: address.name };
+			data.xpos_new_shipping_address = {
+				address_line1: address.address_line1,
+				city: address.city,
+				miles: address.miles || 0,
+			};
+		if (address && deliveryQuote.value)
+			data.xpos_delivery = { ...deliveryQuote.value, address: address.name };
 		if (delivery?.miles) {
 			data.pos_delivery_miles = delivery.miles;
 			data.pos_delivery_miles_source = delivery.milesSource || "address";
@@ -2758,7 +2883,9 @@ export const useCartStore = defineStore("cart", () => {
 		options: { milesSource?: DeliveryMilesSource; date?: string } = {},
 	): void {
 		const item = policy.item!;
-		const typed = pricedByMiles(quote) && (address.miles_source === TYPED_OFFLINE || options.milesSource === "manual");
+		const typed =
+			pricedByMiles(quote) &&
+			(address.miles_source === TYPED_OFFLINE || options.milesSource === "manual");
 		const description = !typed
 			? quote.description
 			: `${quote.description}, ${address.miles_source === TYPED_OFFLINE ? "miles typed offline" : "miles typed at the till"}`;
@@ -2773,7 +2900,15 @@ export const useCartStore = defineStore("cart", () => {
 		const uom = (byLine && quote.uom) || item.stock_uom;
 		const line = items.value.find((i) => i.item_code === item.item_code);
 		if (line) {
-			Object.assign(line, { qty, uom, conversion_factor: 1, rate: normalizeItemRate(rate), description, discount_percentage: 0, discount_amount: 0 });
+			Object.assign(line, {
+				qty,
+				uom,
+				conversion_factor: 1,
+				rate: normalizeItemRate(rate),
+				description,
+				discount_percentage: 0,
+				discount_amount: 0,
+			});
 		} else {
 			items.value.push({
 				uid: nextRowId(),
@@ -2794,7 +2929,8 @@ export const useCartStore = defineStore("cart", () => {
 		shippingAddress.value = address;
 		deliveryQuote.value = { ...quote, amount };
 		deliveryItemCode.value = item.item_code;
-		deliveryMilesSource.value = options.milesSource || (address.miles_source === TYPED_OFFLINE ? "manual" : "address");
+		deliveryMilesSource.value =
+			options.milesSource || (address.miles_source === TYPED_OFFLINE ? "manual" : "address");
 		setDeliveryDate(options.date || deliveryDate.value || defaultReadyDate());
 	}
 
@@ -2830,12 +2966,18 @@ export const useCartStore = defineStore("cart", () => {
 	/** Why this cart can't take a Pay balance line now, or "" (the site checks the same again). */
 	function payBalanceRefusal(): string {
 		if (!payBalanceSettings.value) return __("This till doesn't take balance payments.");
-		if (isReturnMode.value) return __("A balance payment can't be returned at the till; the office handles it on the desk.");
+		if (isReturnMode.value)
+			return __("A balance payment can't be returned at the till; the office handles it on the desk.");
 		if (!customer.value || (posStore.defaultCustomer && customer.value.name === posStore.defaultCustomer))
 			return __("Choose the customer whose account it pays first (never the walk-in account).");
-		if (!isOnline()) return __("A balance payment needs the till online. Take it when the connection is back.");
-		if (!posStore.allowOutstandingSettlement) return __("You are not permitted to take payments on account.");
-		if (hasOrderLines.value) return __("Pay a balance on its own cart, or with feed on hand; a custom mix order has its own Pay.");
+		if (!isOnline())
+			return __("A balance payment needs the till online. Take it when the connection is back.");
+		if (!posStore.allowOutstandingSettlement)
+			return __("You are not permitted to take payments on account.");
+		if (hasOrderLines.value)
+			return __(
+				"Pay a balance on its own cart, or with feed on hand; a custom mix order has its own Pay.",
+			);
 		return "";
 	}
 
@@ -2863,9 +3005,9 @@ export const useCartStore = defineStore("cart", () => {
 	 * draft keeps the payment as a line; reopened, it is the Pay balance, so Pay
 	 * posts it as a Payment Entry and it is never rung up as goods.
 	 */
-	function restorePayBalance<T extends { item_code: string; qty?: number; rate?: number; price_list_rate?: number }>(
-		lines: T[],
-	): T[] {
+	function restorePayBalance<
+		T extends { item_code: string; qty?: number; rate?: number; price_list_rate?: number },
+	>(lines: T[]): T[] {
 		const rest: T[] = [];
 		let amount = 0;
 		for (const line of lines || []) {
@@ -2895,17 +3037,40 @@ export const useCartStore = defineStore("cart", () => {
 	}
 
 	return {
-		payBalanceSettings, payBalance, showPayBalanceDialog, hasPayBalance, payBalanceAmount, goodsTotal,
-		isPayBalanceCode, loadPayBalanceSettings, payBalanceRefusal, openPayBalance, setPayBalance, clearPayBalance,
+		payBalanceSettings,
+		payBalance,
+		showPayBalanceDialog,
+		hasPayBalance,
+		payBalanceAmount,
+		goodsTotal,
+		isPayBalanceCode,
+		loadPayBalanceSettings,
+		payBalanceRefusal,
+		openPayBalance,
+		setPayBalance,
+		clearPayBalance,
 		previewPayload,
 		items,
-		quotedOrder, setMixLineFields, loadDeskUsers, deskUsers, sendMixToDesk, deskMessage,
+		quotedOrder,
+		setMixLineFields,
+		loadDeskUsers,
+		deskUsers,
+		sendMixToDesk,
+		deskMessage,
 		customer,
 		discountPercentage,
 		discountAmount,
-		buyerTaxPending, buyerTaxError, buyerTaxCategory, buyerTaxExemptReason, retryTaxLookup,
-		serverPreview, serverPreviewPending, serverPreviewError, serverLinesDiffer,
-		previewExpectedTotal, ticketChanged,
+		buyerTaxPending,
+		buyerTaxError,
+		buyerTaxCategory,
+		buyerTaxExemptReason,
+		retryTaxLookup,
+		serverPreview,
+		serverPreviewPending,
+		serverPreviewError,
+		serverLinesDiffer,
+		previewExpectedTotal,
+		ticketChanged,
 		showPaymentDialog,
 		isReturnMode,
 		returnAgainst,

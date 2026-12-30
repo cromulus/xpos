@@ -152,9 +152,13 @@ describe("a $ line discount at the counter (MuleCity-1msa)", () => {
 		expect(line.discount_amount).toBeCloseTo(typed / qty, 6);
 		expect(serverLineAmount(qty, line.price_list_rate!, line.discount_amount!)).toBe(shown);
 		// The line's discount the server posts is the one typed.
-		expect(round(qty * line.price_list_rate! - serverLineAmount(qty, line.price_list_rate!, line.discount_amount!), 2)).toBe(
-			typed,
-		);
+		expect(
+			round(
+				qty * line.price_list_rate! -
+					serverLineAmount(qty, line.price_list_rate!, line.discount_amount!),
+				2,
+			),
+		).toBe(typed);
 	});
 
 	it("shows a queued or posted sale's line discount again when it is loaded back", () => {
@@ -239,17 +243,20 @@ describe("a $ line discount on 2-place invoice line rates (GSC)", () => {
 		[3, 10, 5, 4.98, 25.02],
 		[7, 1.99, 0.01, 0, 13.93],
 		[12.5, 0.67, 1.23, 1.13, 7.25],
-	])("%s at %s with %s typed off keeps %s off and charges the %s shown", (qty, rate, typed, kept, shown) => {
-		const cart = useCartStore();
-		cart.addItemWithDetails(feed(rate), qty, rate, "Bag");
-		expect(cart.updateItemDiscount(0, "amount", typed)).toBe(kept);
+	])(
+		"%s at %s with %s typed off keeps %s off and charges the %s shown",
+		(qty, rate, typed, kept, shown) => {
+			const cart = useCartStore();
+			cart.addItemWithDetails(feed(rate), qty, rate, "Bag");
+			expect(cart.updateItemDiscount(0, "amount", typed)).toBe(kept);
 
-		expect(cart.items[0].discount_amount).toBe(kept);
-		expect(round(cart.subtotal, 2)).toBe(shown);
+			expect(cart.items[0].discount_amount).toBe(kept);
+			expect(round(cart.subtotal, 2)).toBe(shown);
 
-		const line = cart.getInvoiceData("GSC Counter", "SHIFT-1").items[0];
-		expect(serverLineAmount(qty, line.price_list_rate!, line.discount_amount!, 2)).toBe(shown);
-	});
+			const line = cart.getInvoiceData("GSC Counter", "SHIFT-1").items[0];
+			expect(serverLineAmount(qty, line.price_list_rate!, line.discount_amount!, 2)).toBe(shown);
+		},
+	);
 
 	it.each([
 		// Discounts a 2-place per-unit figure posts exactly stay as typed.
@@ -272,7 +279,9 @@ describe("a $ line discount on 2-place invoice line rates (GSC)", () => {
 		// $10 over 3 bags cannot post at 2 places; $9.99 ($3.33 a bag) can.
 		expect(cart.items[0].discount_amount).toBe(9.99);
 		const line = cart.getInvoiceData("GSC Counter", "SHIFT-1").items[0];
-		expect(serverLineAmount(3, line.price_list_rate!, line.discount_amount!, 2)).toBe(round(cart.subtotal, 2));
+		expect(serverLineAmount(3, line.price_list_rate!, line.discount_amount!, 2)).toBe(
+			round(cart.subtotal, 2),
+		);
 	});
 
 	it("never takes off more than was typed, and is exact at 9 places", () => {
