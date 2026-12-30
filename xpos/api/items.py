@@ -137,7 +137,9 @@ def sale_uoms(item_codes: list[str]) -> dict[str, tuple[str, float]]:
 	return units
 
 
-def sale_unit(item_code: str, price_list: str | None, uom: str | None = None, customer: str | None = None) -> dict:
+def sale_unit(
+	item_code: str, price_list: str | None, uom: str | None = None, customer: str | None = None
+) -> dict:
 	"""uom, conversion_factor and rate for a new sale line of one item.
 
 	The item's default sale unit (``sale_uoms``) unless a unit is given, e.g. a
@@ -175,9 +177,9 @@ def get_sale_unit(item_code: str, pos_profile: str, uom: str, customer: str | No
 		"UOM Conversion Detail", {"parent": item_code, "parenttype": "Item", "uom": uom}
 	):
 		frappe.throw(_("{0} is not a unit of {1}").format(uom, item_code))
-	price_list = frappe.get_cached_value("POS Profile", pos_profile, "selling_price_list") or frappe.db.get_single_value(
-		"Selling Settings", "selling_price_list"
-	)
+	price_list = frappe.get_cached_value(
+		"POS Profile", pos_profile, "selling_price_list"
+	) or frappe.db.get_single_value("Selling Settings", "selling_price_list")
 	return sale_unit(item_code, price_list, uom=uom, customer=customer)
 
 
@@ -367,7 +369,8 @@ def get_pos_items(
 			"weight_per_unit",
 			# Cache the configured search values too, so aliases work offline.
 			*[
-				field for field in config["fields"]
+				field
+				for field in config["fields"]
 				if field not in {"name", "item_code", "item_name", "local_item_name", "description"}
 			],
 		],
