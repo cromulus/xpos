@@ -2,7 +2,9 @@
 # that need one run in CI instead of skipping (Beads erpnext-app-nnxx). Run after
 # erpnext.tests.bootstrap_test_data: tests.yml execs it in bench --site test_site console.
 # test_replay_rounding still skips: it needs Mule City's own site app and profile.
+# The site is set like Mule City's where a test's figures are Mule City's (see below).
 import frappe
+from frappe.custom.doctype.property_setter.property_setter import make_property_setter
 
 COMPANY = "_Test Company"
 PROFILE = "XPOS CI Counter"
@@ -36,6 +38,15 @@ def make_counter_profile():
 	settings.currency_precision = ""
 	settings.save()
 	frappe.db.set_single_value("POS Settings", "post_change_gl_entries", 1)
+
+	# Mule City keeps 9 places on the invoice line's rates for per-pound feed; the line
+	# discount tests' figures are Mule City's. A site with fewer can charge a cent or two
+	# off the cart (Beads erpnext-app-ialh).
+	for doctype in ("Sales Invoice Item", "POS Invoice Item"):
+		for fieldname in ("rate", "price_list_rate", "discount_amount"):
+			make_property_setter(
+				doctype, fieldname, "precision", "9", "Select", validate_fields_for_doctype=False
+			)
 
 	# The roles Mule City's cashier tests give their test users (test_batch_picker, test_walk_in_cache).
 	if not frappe.db.exists("Role", "Mule POS Cashier"):
