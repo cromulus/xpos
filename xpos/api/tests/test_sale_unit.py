@@ -40,8 +40,13 @@ def _item(code, stock_uom, sales_uom=None, factor=None, **fields):
 
 def _price(item_code, uom, rate):
 	frappe.get_doc(
-		{"doctype": "Item Price", "item_code": item_code, "price_list": PRICE_LIST, "uom": uom,
-		 "price_list_rate": rate}
+		{
+			"doctype": "Item Price",
+			"item_code": item_code,
+			"price_list": PRICE_LIST,
+			"uom": uom,
+			"price_list_rate": rate,
+		}
 	).insert()
 
 
@@ -54,7 +59,9 @@ class TestSaleUnit(IntegrationTestCase):
 		feed = _item(f"XPOS-SACK-{self.run}", self.kg, self.sack, 25)
 		_price(feed, self.sack, 18.0)
 		self.assertEqual(sale_uoms([feed])[feed], (self.sack, 25.0))
-		self.assertEqual(sale_unit(feed, PRICE_LIST), {"uom": self.sack, "conversion_factor": 25.0, "rate": 18.0})
+		self.assertEqual(
+			sale_unit(feed, PRICE_LIST), {"uom": self.sack, "conversion_factor": 25.0, "rate": 18.0}
+		)
 
 	def test_a_sack_is_priced_from_the_stock_unit_price_when_it_has_none(self):
 		feed = _item(f"XPOS-KGP-{self.run}", self.kg, self.sack, 25)
@@ -73,7 +80,9 @@ class TestSaleUnit(IntegrationTestCase):
 	def test_a_barcode_unit_is_priced_for_that_unit(self):
 		feed = _item(f"XPOS-BC-{self.run}", self.kg, self.sack, 25)
 		_price(feed, self.kg, 0.5)
-		self.assertEqual(sale_unit(feed, PRICE_LIST, uom=self.kg), {"uom": self.kg, "conversion_factor": 1.0, "rate": 0.5})
+		self.assertEqual(
+			sale_unit(feed, PRICE_LIST, uom=self.kg), {"uom": self.kg, "conversion_factor": 1.0, "rate": 0.5}
+		)
 
 	def test_a_serialised_item_sells_its_stock_unit(self):
 		"""One serial number is one stock unit, so a sack of 25 serials is not one line."""
@@ -93,20 +102,29 @@ class TestSwitchingACartLineUnit(IntegrationTestCase):
 		if not self.profile:
 			self.skipTest("needs a POS Profile")
 		self.price_list = frappe.db.get_value("POS Profile", self.profile, "selling_price_list") or PRICE_LIST
-		self.feed = frappe.get_doc(
-			{
-				"doctype": "Item",
-				"item_code": f"XPOS-LB-{self.run}",
-				"item_name": "35 lb feed",
-				"item_group": frappe.db.get_value("Item Group", {"is_group": 0}, "name"),
-				"stock_uom": self.bag,
-				"is_stock_item": 1,
-				"uoms": [{"uom": self.lb, "conversion_factor": round(1 / 35, 9)}],
-			}
-		).insert().name
+		self.feed = (
+			frappe.get_doc(
+				{
+					"doctype": "Item",
+					"item_code": f"XPOS-LB-{self.run}",
+					"item_name": "35 lb feed",
+					"item_group": frappe.db.get_value("Item Group", {"is_group": 0}, "name"),
+					"stock_uom": self.bag,
+					"is_stock_item": 1,
+					"uoms": [{"uom": self.lb, "conversion_factor": round(1 / 35, 9)}],
+				}
+			)
+			.insert()
+			.name
+		)
 		frappe.get_doc(
-			{"doctype": "Item Price", "item_code": self.feed, "price_list": self.price_list,
-			 "uom": self.bag, "price_list_rate": 23.47}
+			{
+				"doctype": "Item Price",
+				"item_code": self.feed,
+				"price_list": self.price_list,
+				"uom": self.bag,
+				"price_list_rate": 23.47,
+			}
 		).insert()
 
 	def test_the_pound_is_the_bag_price_times_its_factor(self):
@@ -126,9 +144,11 @@ class TestSwitchingACartLineUnit(IntegrationTestCase):
 			get_sale_unit(self.feed, self.profile, _uom("XPOS Test Ton"))
 
 	def test_the_cart_rounds_rates_like_the_invoice_line(self):
-		"""The settings the SPA loads carry the invoice line's rate precision."""
+		"""The settings the SPA loads carry the places the invoice line keeps its rate to.
+
+		Exactly those: not float_precision when the line keeps fewer (GSC's 2 under a
+		float_precision of 3, Beads erpnext-app-ialh), nor more than the line keeps."""
 		from xpos.api.settings import _item_rate_precision
 
-		field = frappe.get_meta("Sales Invoice Item").get_field("rate")
-		self.assertGreaterEqual(_item_rate_precision(), frappe.utils.cint(field.precision))
-		self.assertGreaterEqual(_item_rate_precision(), frappe.utils.cint(frappe.db.get_default("float_precision")))
+		row = frappe.new_doc("Sales Invoice").append("items", {})
+		self.assertEqual(_item_rate_precision(), row.precision("rate"))
