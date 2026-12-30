@@ -44,7 +44,11 @@ class TestACashSaleWithChangePosts(IntegrationTestCase):
 				{
 					"doctype": "Customer",
 					"customer_name": f"XPOS Change Legs {self.run}",
-					"customer_group": frappe.db.get_value("Customer Group", {"is_group": 0}, "name"),
+					# A group the register may sell to: a profile limited to some groups refuses others.
+					"customer_group": frappe.db.get_value(
+						"POS Customer Group", {"parent": self.profile}, "customer_group"
+					)
+					or frappe.db.get_value("Customer Group", {"is_group": 0}, "name"),
 					"territory": frappe.db.get_value("Territory", {"is_group": 0}, "name"),
 				}
 			)
