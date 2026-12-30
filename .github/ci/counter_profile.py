@@ -1,6 +1,6 @@
 # CI only: a counter POS Profile on ERPNext's test company, so the till's integration tests
 # that need one run in CI instead of skipping (Beads erpnext-app-nnxx). Run after
-# erpnext.tests.bootstrap_test_data, with: bench --site test_site console < this file.
+# erpnext.tests.bootstrap_test_data: tests.yml execs it in bench --site test_site console.
 # test_replay_rounding still skips: it needs Mule City's own site app and profile.
 import frappe
 
