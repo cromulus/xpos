@@ -30,7 +30,11 @@ def make_counter_profile():
 	# default float precision of 3 and no currency override, so a 9-decimal per-pound price keeps
 	# its cents (test_line_discount). The till's change rows need change-amount ledger entries on,
 	# as GSC and Mule City have them (test_change_legs; XPOS refuses change otherwise).
-	frappe.db.set_single_value("System Settings", {"float_precision": 3, "currency_precision": ""})
+	# Saved as a document so its on_update also sets the float_precision default XPOS reads.
+	settings = frappe.get_doc("System Settings")
+	settings.float_precision = 3
+	settings.currency_precision = ""
+	settings.save()
 	frappe.db.set_single_value("POS Settings", "post_change_gl_entries", 1)
 
 	# The roles Mule City's cashier tests give their test users (test_batch_picker, test_walk_in_cache).
@@ -56,8 +60,16 @@ def make_counter_profile():
 				"applicable_for_users": [{"user": "Administrator", "default": 1}],
 			}
 		).insert()
-	frappe.db.commit()
-	print("CI counter profile:", PROFILE, warehouse, cash_account, leaf_group)
+	# bench console does not commit by itself; this is a CI setup script, not app code.
+	frappe.db.commit()  # nosemgrep
+	print(
+		"CI counter profile:",
+		PROFILE,
+		warehouse,
+		cash_account,
+		leaf_group,
+		frappe.db.get_default("float_precision"),
+	)
 
 
 make_counter_profile()
