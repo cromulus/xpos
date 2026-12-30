@@ -236,6 +236,8 @@ export interface CartItem extends POSItem {
 	pos_pricing_rules?: string[];
 	/** Per-unit rate after Pricing Rules; kept when a counter discount replaces the rule's. */
 	pos_rule_rate?: number;
+	/** The $ line discount the cashier typed; ``discount_amount`` is what the line can post of it (erpnext-app-ialh). */
+	pos_typed_discount?: number;
 	/** Original rate for repricing and the ERPNext list rate before margin. */
 	pos_rule_prices?: { original: number; list: number };
 	pos_rate_overridden?: boolean;

@@ -54,6 +54,44 @@ export function perUnitDiscount(lineDiscount: number, qty: number, rate: number,
 	return first;
 }
 
+/**
+ * The line discount this line can post: ``lineDiscount`` itself when a per-unit
+ * figure at ``precision`` posts the line the screen shows, else the nearest one
+ * below it that does. At 2 places (GSC's invoice line rate) $6.66 off 4 bags at
+ * $10 cannot post: 4 × $8.33 is $33.32 and 4 × $8.34 is $33.36, never the
+ * $33.34 shown. The cart then shows $6.64 off and $33.36, which is what the
+ * invoice charges (Beads erpnext-app-ialh); it never gives more than was typed.
+ */
+export function postableLineDiscount(
+	lineDiscount: number,
+	qty: number,
+	rate: number,
+	precision: number,
+): number {
+	const units = Math.abs(qty);
+	const typed = Math.abs(lineDiscount || 0);
+	if (!typed || !units) return lineDiscount || 0;
+	const shown = Math.round((units * rate - typed + Number.EPSILON) * 100) / 100;
+	// perUnitDiscount's own test: the posted line inside the shown cent, clear of its edges.
+	const line = postedLine(units, rate, perUnitDiscount(typed, qty, rate, precision), precision);
+	if (Math.abs(line - shown) < 0.005 - 1e-7) return lineDiscount;
+	const step = 10 ** -precision;
+	// The largest per-unit figure at ``precision`` that takes no more off than typed and
+	// leaves the line clear of a half cent: 7.25 lb at $1.22 is $8.845, which Banker's
+	// Rounding (GSC) posts as $8.84 and the cart would show as $8.85.
+	const largest = Math.floor(typed / units / step + 1e-9);
+	for (let k = largest; k >= 0; k--) {
+		const perUnit = roundTo(k * step, precision);
+		const candidate = postedLine(units, rate, perUnit, precision);
+		const cents = Math.abs(candidate * 100 - Math.trunc(candidate * 100));
+		if (Math.abs(cents - 0.5) < 1e-6) continue;
+		// Not rounded to the cent: 12.5 lb at $0.67 is $8.375, and $1.125 off leaves the
+		// $7.25 posted exactly, where $1.13 off would leave $7.245, on a cent's edge.
+		return Math.sign(lineDiscount) * roundTo(units * rate - roundTo(candidate, 2), 9);
+	}
+	return 0;
+}
+
 /** The discount on the whole line for a per-unit discount the server posted. */
 export function lineDiscountFromPerUnit(perUnit: number, qty: number): number {
 	return Math.abs(perUnit || 0) * Math.abs(qty || 0);

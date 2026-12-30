@@ -60,16 +60,22 @@ class TestCreateInvoice(unittest.TestCase):
 		mock_frappe.has_permission.side_effect = PermissionError("not permitted")
 
 		with self.assertRaises(PermissionError):
-			invoices.create_invoice('{"pos_profile": "POS-1", "customer": "C1", "items": [{"item_code": "I"}]}')
+			invoices.create_invoice(
+				'{"pos_profile": "POS-1", "customer": "C1", "items": [{"item_code": "I"}]}'
+			)
 
 		mock_frappe.get_doc.assert_not_called()
 
 	@patch("xpos.api.invoices.frappe")
 	def test_create_invoice_refuses_a_user_without_a_seat_at_the_register(self, mock_frappe):
 		"""A user who may sell, but is not assigned to this POS Profile, cannot sell through it."""
-		with patch("xpos.api.invoices.resolve_pos_profile", side_effect=PermissionError("not assigned")) as seat:
+		with patch(
+			"xpos.api.invoices.resolve_pos_profile", side_effect=PermissionError("not assigned")
+		) as seat:
 			with self.assertRaises(PermissionError):
-				invoices.create_invoice('{"pos_profile": "POS-1", "customer": "C1", "items": [{"item_code": "I"}]}')
+				invoices.create_invoice(
+					'{"pos_profile": "POS-1", "customer": "C1", "items": [{"item_code": "I"}]}'
+				)
 
 		seat.assert_called_once_with("POS-1")
 		mock_frappe.get_doc.assert_not_called()
@@ -77,10 +83,14 @@ class TestCreateInvoice(unittest.TestCase):
 	@patch("xpos.api.invoices.frappe")
 	def test_a_replay_of_a_posted_sale_is_answered_before_the_seat_check(self, mock_frappe):
 		"""An offline retry of a committed sale returns it even if the cashier lost the seat."""
-		with patch("xpos.api.invoices.find_invoice_by_local_id", return_value=("Sales Invoice", "INV-1")), patch(
-			"xpos.api.invoices._build_invoice_response", return_value={"name": "INV-1"}
-		), patch("xpos.api.invoices.resolve_pos_profile", side_effect=PermissionError("not assigned")):
-			result = invoices.create_invoice('{"pos_profile": "POS-1", "local_id": "inv_1", "customer": "C1"}')
+		with (
+			patch("xpos.api.invoices.find_invoice_by_local_id", return_value=("Sales Invoice", "INV-1")),
+			patch("xpos.api.invoices._build_invoice_response", return_value={"name": "INV-1"}),
+			patch("xpos.api.invoices.resolve_pos_profile", side_effect=PermissionError("not assigned")),
+		):
+			result = invoices.create_invoice(
+				'{"pos_profile": "POS-1", "local_id": "inv_1", "customer": "C1"}'
+			)
 
 		self.assertEqual(result, {"name": "INV-1", "duplicate": True})
 
@@ -89,7 +99,9 @@ class TestCreateInvoice(unittest.TestCase):
 		"""Parking a sale inserts an invoice too, so it needs the same right to sell."""
 		with patch("xpos.api.invoices.resolve_pos_profile", side_effect=PermissionError("not assigned")):
 			with self.assertRaises(PermissionError):
-				invoices.save_draft_invoice('{"pos_profile": "POS-1", "customer": "C1", "items": [{"item_code": "I"}]}')
+				invoices.save_draft_invoice(
+					'{"pos_profile": "POS-1", "customer": "C1", "items": [{"item_code": "I"}]}'
+				)
 
 		mock_frappe.get_doc.assert_not_called()
 
@@ -256,9 +268,10 @@ class TestCreateInvoice(unittest.TestCase):
 
 		self.assertEqual(invoice.apply_discount_on, "Grand Total")
 
+	@patch("xpos.api.invoices.line_field_precision", return_value=3)
 	@patch("xpos.api.invoices.frappe")
-	def test_create_invoice_preserves_three_decimal_item_rate(self, mock_frappe):
-		"""Item rates should retain up to three decimals when xpos creates invoices."""
+	def test_create_invoice_preserves_three_decimal_item_rate(self, mock_frappe, _mock_precision):
+		"""Item rates keep the places the invoice line keeps (3 here; GSC's 2, Mule City's 9)."""
 		mock_pos = MagicMock()
 		mock_pos.company = "Test Company"
 		mock_pos.warehouse = "Store - TC"
@@ -295,7 +308,8 @@ class TestCreateInvoice(unittest.TestCase):
 		mock_pos.warehouse = "Store - TC"
 		mock_pos.currency = "USD"
 		mock_pos.get.side_effect = lambda key, default=None: {
-			"selling_price_list": "Retail", "max_discount_percentage_allowed": 5,
+			"selling_price_list": "Retail",
+			"max_discount_percentage_allowed": 5,
 		}.get(key, default)
 		mock_frappe.get_cached_doc.return_value = mock_pos
 		mock_frappe.db.get_value.return_value = "Debtors - TC"
@@ -308,27 +322,52 @@ class TestCreateInvoice(unittest.TestCase):
 		mock_invoice.get.side_effect = lambda key, default=None: [mock_item] if key == "items" else default
 		mock_invoice.append.side_effect = lambda table, data: mock_item if table == "items" else MagicMock()
 		mock_frappe.new_doc.return_value = mock_invoice
-		source = {"price_list_rate": 20, "rate": 18, "discount_percentage": 10, "discount_amount": 2,
-			"mule_processing_instructions": "CRACK <<2X>>\n2 PALLETS"}
+		source = {
+			"price_list_rate": 20,
+			"rate": 18,
+			"discount_percentage": 10,
+			"discount_amount": 2,
+			"mule_processing_instructions": "CRACK <<2X>>\n2 PALLETS",
+		}
 		from frappe import _dict
+
 		# The site names the order-line field the order is the authority for (xpos_order_line_server_fields).
-		with patch("xpos.api.site_hooks.order_line_server_fields", return_value=("mule_processing_instructions",)), patch(
-			"xpos.api.site_hooks.order_line_fields", return_value=("mule_processing_instructions",)), patch(
-			"xpos.api.invoices._sales_order_line", return_value=_dict(source)), patch(
-			"xpos.api.invoices.selling_price", return_value=50
-		) as current, patch("xpos.api.auth.user_has_pos_permission", return_value=False), patch(
-			"xpos.api.invoices.pricing_rule_rates", return_value=[18]
-		), patch("xpos.api.invoices.check_discount_cap", wraps=invoices.check_discount_cap) as cap:
-			invoices._build_invoice_doc({
-				"pos_profile": "POS-PROFILE-1", "customer": "Customer A",
-				"items": [{"item_code": "MIX", "qty": 1, "uom": "Bag", "rate": 0.01,
-					"sales_order": "SO-1", "so_detail": "SO-ROW", "discount_percentage": 99,
-					"mule_processing_instructions": "client override"}],
-				"payments": [{"mode_of_payment": "Cash", "amount": 18}],
-			})
+		with (
+			patch(
+				"xpos.api.site_hooks.order_line_server_fields", return_value=("mule_processing_instructions",)
+			),
+			patch("xpos.api.site_hooks.order_line_fields", return_value=("mule_processing_instructions",)),
+			patch("xpos.api.invoices._sales_order_line", return_value=_dict(source)),
+			patch("xpos.api.invoices.selling_price", return_value=50) as current,
+			patch("xpos.api.auth.user_has_pos_permission", return_value=False),
+			patch("xpos.api.invoices.pricing_rule_rates", return_value=[18]),
+			patch("xpos.api.invoices.check_discount_cap", wraps=invoices.check_discount_cap) as cap,
+		):
+			invoices._build_invoice_doc(
+				{
+					"pos_profile": "POS-PROFILE-1",
+					"customer": "Customer A",
+					"items": [
+						{
+							"item_code": "MIX",
+							"qty": 1,
+							"uom": "Bag",
+							"rate": 0.01,
+							"sales_order": "SO-1",
+							"so_detail": "SO-ROW",
+							"discount_percentage": 99,
+							"mule_processing_instructions": "client override",
+						}
+					],
+					"payments": [{"mode_of_payment": "Cash", "amount": 18}],
+				}
+			)
 		cap.assert_called_once_with(mock_invoice, 5, [18])
 		# Approved pricing survives, but a new 30% counter discount is refused.
-		mock_invoice.get.side_effect = lambda key, default=None: {"items": [mock_item], "additional_discount_percentage": 30}.get(key, default)
+		mock_invoice.get.side_effect = lambda key, default=None: {
+			"items": [mock_item],
+			"additional_discount_percentage": 30,
+		}.get(key, default)
 		mock_invoice.additional_discount_percentage = 30
 		with patch("xpos.api.invoices.frappe.throw", side_effect=ValueError("cap")):
 			with self.assertRaisesRegex(ValueError, "cap"):
@@ -675,7 +714,9 @@ class TestExpectedTotal(unittest.TestCase):
 			self.addCleanup(patcher.stop)
 
 	def ticket(self, total, **fields):
-		return SimpleNamespace(get=lambda key, default=None: {"grand_total": total, **fields}.get(key, default))
+		return SimpleNamespace(
+			get=lambda key, default=None: {"grand_total": total, **fields}.get(key, default)
+		)
 
 	def test_the_total_that_was_shown_posts(self):
 		invoices.check_expected_total(self.ticket(48.04), {"expected_total": 48.04})

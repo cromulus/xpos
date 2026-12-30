@@ -42,8 +42,21 @@
 				</span>
 			</p>
 
-			<button type="button" class="text-[11px] text-primary hover:underline py-1" data-testid="cart-feed-details"
-				@click.stop="itemStore.openItemDetail(item as POSItem, posStore.profileName, posStore.warehouse, item.uid)">{{ __("Detailed view") }}</button>
+			<button
+				type="button"
+				class="text-[11px] text-primary hover:underline py-1"
+				data-testid="cart-feed-details"
+				@click.stop="
+					itemStore.openItemDetail(
+						item as POSItem,
+						posStore.profileName,
+						posStore.warehouse,
+						item.uid,
+					)
+				"
+			>
+				{{ __("Detailed view") }}
+			</button>
 			<div class="flex items-center gap-1 mt-0.5 flex-wrap">
 				<template v-if="hasPermission('allow_change_price') && !item.pos_is_free_item">
 					<span class="text-[11px] text-muted-foreground">{{ currencySymbol }}</span>
@@ -127,7 +140,12 @@
 				</template>
 				<template v-else>
 					<!-- Finger-sized on a touch screen (the counter tablet, MuleCity-vz28.17.42). -->
-					<Button variant="secondary" size="icon-sm" class="w-5 h-5 pointer-coarse:w-9 pointer-coarse:h-9" @click="decrementQty">
+					<Button
+						variant="secondary"
+						size="icon-sm"
+						class="w-5 h-5 pointer-coarse:w-9 pointer-coarse:h-9"
+						@click="decrementQty"
+					>
 						<Minus class="w-2.5 h-2.5" />
 					</Button>
 					<input
@@ -471,11 +489,24 @@ watch([discountInput, discountType], () => {
 	}
 });
 
+// Show the $ discount the cart settled on: at 2-place line rates one that does not
+// divide by the quantity comes down to one the invoice can post (Beads erpnext-app-ialh).
+watch(
+	() => props.item.discount_amount,
+	(settled) => {
+		if (discountType.value === "amount" && settled !== discountInput.value) {
+			discountInput.value = settled || 0;
+		}
+	},
+);
+
 function applyDiscount() {
 	let val = discountInput.value || 0;
 	const limit = discountLimit();
 	if (limit !== null) val = Math.min(val, limit);
 	emit("update-discount", props.index, discountType.value, val);
+	// The store settles a $ discount at once; show what it kept, even if unchanged.
+	if (discountType.value === "amount") discountInput.value = props.item.discount_amount || 0;
 }
 
 function focusAdjacentItem(direction: number, field: "qty" | "rate") {

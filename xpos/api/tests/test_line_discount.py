@@ -57,19 +57,28 @@ class TestALineDiscountChargesWhatTheCartShowed(IntegrationTestCase):
 
 	def _item(self, uom, rate):
 		"""A non-stock item sold in ``uom`` at ``rate`` on the profile's price list."""
-		code = frappe.get_doc(
-			{
-				"doctype": "Item",
-				"item_code": f"XPOS-LD-{uom}-{frappe.generate_hash(length=6)}",
-				"item_name": f"Line discount {uom}",
-				"item_group": frappe.db.get_value("Item Group", {"is_group": 0}, "name"),
-				"stock_uom": uom,
-				"is_stock_item": 0,
-			}
-		).insert().name
+		code = (
+			frappe.get_doc(
+				{
+					"doctype": "Item",
+					"item_code": f"XPOS-LD-{uom}-{frappe.generate_hash(length=6)}",
+					"item_name": f"Line discount {uom}",
+					"item_group": frappe.db.get_value("Item Group", {"is_group": 0}, "name"),
+					"stock_uom": uom,
+					"is_stock_item": 0,
+				}
+			)
+			.insert()
+			.name
+		)
 		frappe.get_doc(
-			{"doctype": "Item Price", "item_code": code, "price_list": self.price_list, "uom": uom,
-			 "price_list_rate": rate}
+			{
+				"doctype": "Item Price",
+				"item_code": code,
+				"price_list": self.price_list,
+				"uom": uom,
+				"price_list_rate": rate,
+			}
 		).insert()
 		return code
 
@@ -122,3 +131,72 @@ class TestALineDiscountChargesWhatTheCartShowed(IntegrationTestCase):
 		bag = _uom("XPOS Test Bag", whole=1)
 		doc = self._post([(4, 10.0, 10.0, 10.0, 0.0)], bag)
 		self.assertEqual(flt(doc.items[0].amount, 2), 0.0)
+
+
+# The line fields ERPNext rounds the cart's rate and discount on.
+LINE_FIELDS = [
+	(doctype, fieldname)
+	for doctype in ("Sales Invoice Item", "POS Invoice Item")
+	for fieldname in ("rate", "price_list_rate", "discount_amount")
+]
+
+
+class TestOnTwoPlaceLineRates(TestALineDiscountChargesWhatTheCartShowed):
+	"""User story (Beads erpnext-app-ialh): GSC's invoice line keeps its rate to the
+	currency's 2 places, with float_precision 3. The till told the cart 3, so the cart
+	sent $6.66 off 4 bags as $1.665 a bag, ERPNext rounded the rate to $8.34, and the
+	sale charged $33.36 against the $33.34 shown. Now the till tells the cart the 2
+	places ERPNext keeps; the cart shows $6.64 off and $33.36, and the line posts that.
+	"""
+
+	def setUp(self):
+		super().setUp()
+		# Take any line precision a site set off (Mule City's 9) for this test, then
+		# put it back: the fields fall back to the currency's places, as at GSC.
+		for doctype, fieldname in LINE_FIELDS:
+			name = frappe.db.get_value(
+				"Property Setter",
+				{"doc_type": doctype, "field_name": fieldname, "property": "precision"},
+				["name", "value"],
+				as_dict=True,
+			)
+			if name:
+				frappe.db.delete("Property Setter", name.name)
+				self.addCleanup(self._restore_precision, doctype, fieldname, name.value)
+			frappe.clear_cache(doctype=doctype)
+		self.assertEqual(frappe.get_meta("Sales Invoice Item").get_field("rate").precision or "", "")
+
+	def _restore_precision(self, doctype, fieldname, value):
+		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+		make_property_setter(
+			doctype, fieldname, "precision", value, "Select", validate_fields_for_doctype=False
+		)
+		frappe.clear_cache(doctype=doctype)
+
+	def test_the_cart_is_told_the_places_the_line_keeps(self):
+		from xpos.api.settings import _item_rate_precision
+
+		doc = frappe.new_doc("Sales Invoice")
+		row = doc.append("items", {})
+		self.assertEqual(_item_rate_precision(), row.precision("rate"))
+		self.assertEqual(_item_rate_precision(), 2)
+
+	def test_the_line_the_cart_settled_on_posts_as_shown(self):
+		"""$6.66 typed off 4 bags at $10: the cart keeps $6.64 ($1.66 a bag), shows $33.36."""
+		bag = _uom("XPOS Test Bag", whole=1)
+		doc = self._post([(4, 10.0, 6.64, 1.66, 33.36)], bag)
+		self.assertChargesWhatTheCartShowed(doc, [(4, 10.0, 6.64, 1.66, 33.36)])
+
+	def test_by_the_bag_at_one_three_and_four_bags(self):
+		"""Postable at 2 places: the per-unit figures the cart sends there."""
+		bag = _uom("XPOS Test Bag", whole=1)
+		lines = [(1, 23.47, 3.00, 3.0, 20.47), (4, 10.00, 10.00, 2.5, 30.00), (3, 10.00, 4.98, 1.66, 25.02)]
+		doc = self._post(lines, bag)
+		self.assertChargesWhatTheCartShowed(doc, lines)
+
+	def test_by_the_pound(self):
+		"""$1.23 typed off 12.5 lb at $0.67: the cart keeps $1.13 ($0.09 a pound), $7.25."""
+		pound = _uom("XPOS Test Fractional Pound")
+		doc = self._post([(12.5, 0.67, 1.13, 0.09, 7.25)], pound)
+		self.assertEqual(flt(doc.items[0].amount, 2), 7.25)

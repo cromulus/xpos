@@ -199,7 +199,7 @@ class TestSaveDraftInvoiceConcurrency(unittest.TestCase):
 	@patch("xpos.api.invoices.nowdate", return_value="2026-08-10")
 	@patch("xpos.api.invoices._ensure_pos_invoice_payment_row")
 	@patch("xpos.api.invoices._apply_invoice_delivery_charge_fields")
-	@patch("xpos.api.invoices._get_item_rate_precision", return_value=2)
+	@patch("xpos.api.invoices._item_field_precision", return_value=2)
 	@patch("xpos.api.invoices.get_invoice_type", return_value="Sales Invoice")
 	@patch("xpos.api.invoices.frappe")
 	def test_matching_token_saves_and_rehomes_the_tab(
@@ -225,7 +225,7 @@ class TestSaveDraftInvoiceConcurrency(unittest.TestCase):
 	@patch("xpos.api.invoices.nowdate", return_value="2026-08-10")
 	@patch("xpos.api.invoices._ensure_pos_invoice_payment_row")
 	@patch("xpos.api.invoices._apply_invoice_delivery_charge_fields")
-	@patch("xpos.api.invoices._get_item_rate_precision", return_value=2)
+	@patch("xpos.api.invoices._item_field_precision", return_value=2)
 	@patch("xpos.api.invoices.get_invoice_type", return_value="Sales Invoice")
 	@patch("xpos.api.invoices.frappe")
 	def test_no_token_still_saves(
