@@ -316,7 +316,9 @@ class TestCustomerRowsCarryTheirTaxCategory(unittest.TestCase):
 	@patch("xpos.api.customers.resolve_pos_profile")
 	@patch("xpos.api.customers._enrich_picker_customers")
 	@patch("xpos.api.customers.frappe")
-	def test_the_customer_query_selects_every_list_column(self, mock_frappe, _mock_enrich, _resolve, _walk_ins):
+	def test_the_customer_query_selects_every_list_column(
+		self, mock_frappe, _mock_enrich, _resolve, _walk_ins
+	):
 		"""Listing a column wasn't enough: the query must select it (found on erp2,
 		where every synced row came back without tax_category)."""
 		mock_frappe.db.sql.return_value = []
@@ -346,7 +348,12 @@ class TestCustomerInfoFromContacts(IntegrationTestCase):
 	def _customer_with_contact(self, **customer_fields) -> str:
 		name = frappe.generate_hash(length=8)
 		customer = frappe.get_doc(
-			{"doctype": "Customer", "customer_name": f"Contact Prefill {name}", "customer_type": "Company", **customer_fields}
+			{
+				"doctype": "Customer",
+				"customer_name": f"Contact Prefill {name}",
+				"customer_type": "Company",
+				**customer_fields,
+			}
 		).insert(ignore_permissions=True)
 		frappe.get_doc(
 			{
@@ -390,19 +397,39 @@ class TestCounterAddresses(IntegrationTestCase):
 		)
 		resolve.start()
 		self.addCleanup(resolve.stop)
+		# An address typed without a country takes the site's (Global Defaults).
+		frappe.db.set_single_value("Global Defaults", "country", "United States")
 
 	def _customer(self) -> str:
-		return frappe.get_doc(
-			{"doctype": "Customer", "customer_name": f"Address Story {frappe.generate_hash(length=6)}", "customer_type": "Company"}
-		).insert(ignore_permissions=True).name
+		return (
+			frappe.get_doc(
+				{
+					"doctype": "Customer",
+					"customer_name": f"Address Story {frappe.generate_hash(length=6)}",
+					"customer_type": "Company",
+				}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
 
 	def test_add_then_correct_an_address(self):
 		customer = self._customer()
 		made = customers.make_address(
-			{"customer": customer, "address_line1": "12 Farm Lane", "city": "Benson", "state": "NC", "pincode": "27504"}
+			{
+				"customer": customer,
+				"address_line1": "12 Farm Lane",
+				"city": "Benson",
+				"state": "NC",
+				"pincode": "27504",
+			}
 		)
-		self.assertEqual([a["address_line1"] for a in customers.get_customer_addresses(customer)], ["12 Farm Lane"])
-		changed = customers.update_address(customer, made["name"], {"address_line1": "14 Farm Lane", "city": "Benson"})
+		self.assertEqual(
+			[a["address_line1"] for a in customers.get_customer_addresses(customer)], ["12 Farm Lane"]
+		)
+		changed = customers.update_address(
+			customer, made["name"], {"address_line1": "14 Farm Lane", "city": "Benson"}
+		)
 		self.assertEqual(changed["address_line1"], "14 Farm Lane")
 		self.assertEqual(frappe.db.get_value("Address", made["name"], "pincode"), "27504")
 
@@ -411,7 +438,9 @@ class TestCounterAddresses(IntegrationTestCase):
 		customer = self._customer()
 		with self.assertRaises(frappe.ValidationError):
 			customers.make_address({"customer": customer, "address_line1": "12 Farm Lane"})
-		made = customers.make_address({"customer": customer, "address_line1": "12 Farm Lane", "city": "Benson"})
+		made = customers.make_address(
+			{"customer": customer, "address_line1": "12 Farm Lane", "city": "Benson"}
+		)
 		with self.assertRaises(frappe.ValidationError):
 			customers.update_address(customer, made["name"], {"address_line1": "", "city": "Benson"})
 
@@ -430,26 +459,65 @@ class TestCachedContacts(IntegrationTestCase):
 
 	def test_each_contact_with_its_phones_and_emails_rides_on_the_customer_row(self):
 		tag = frappe.generate_hash(length=6)
-		customer = frappe.get_doc(
-			{"doctype": "Customer", "customer_name": f"Contact Cache {tag}", "customer_type": "Company"}
-		).insert(ignore_permissions=True).name
+		customer = (
+			frappe.get_doc(
+				{"doctype": "Customer", "customer_name": f"Contact Cache {tag}", "customer_type": "Company"}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
 		link = [{"link_doctype": "Customer", "link_name": customer}]
-		yard = frappe.get_doc({"doctype": "Contact", "first_name": "Yard", "last_name": tag,
-			"phone_nos": [{"phone": "919-555-0101", "is_primary_phone": 1}], "links": link}).insert(ignore_permissions=True)
-		owner = frappe.get_doc({"doctype": "Contact", "first_name": "Owner", "last_name": tag, "is_primary_contact": 1,
-			"phone_nos": [{"phone": "919-555-0102"}, {"phone": "919-555-0103", "is_primary_mobile_no": 1}],
-			"email_ids": [{"email_id": f"owner.{tag}@example.com", "is_primary": 1}], "links": link}).insert(ignore_permissions=True)
-		lonely = frappe.get_doc(
-			{"doctype": "Customer", "customer_name": f"No Contact {tag}", "customer_type": "Company"}
-		).insert(ignore_permissions=True).name
+		yard = frappe.get_doc(
+			{
+				"doctype": "Contact",
+				"first_name": "Yard",
+				"last_name": tag,
+				"phone_nos": [{"phone": "919-555-0101", "is_primary_phone": 1}],
+				"links": link,
+			}
+		).insert(ignore_permissions=True)
+		owner = frappe.get_doc(
+			{
+				"doctype": "Contact",
+				"first_name": "Owner",
+				"last_name": tag,
+				"is_primary_contact": 1,
+				"phone_nos": [
+					{"phone": "919-555-0102"},
+					{"phone": "919-555-0103", "is_primary_mobile_no": 1},
+				],
+				"email_ids": [{"email_id": f"owner.{tag}@example.com", "is_primary": 1}],
+				"links": link,
+			}
+		).insert(ignore_permissions=True)
+		lonely = (
+			frappe.get_doc(
+				{"doctype": "Customer", "customer_name": f"No Contact {tag}", "customer_type": "Company"}
+			)
+			.insert(ignore_permissions=True)
+			.name
+		)
 
 		rows = [{"name": customer, "mobile_no": ""}, {"name": lonely, "mobile_no": ""}]
 		customers._enrich_picker_customers(rows, None)
-		self.assertEqual(rows[0]["xpos_contacts"], [
-			{"name": owner.name, "full_name": f"Owner {tag}", "phones": ["919-555-0103", "919-555-0102"],
-			 "emails": [f"owner.{tag}@example.com"], "is_primary_contact": True},
-			{"name": yard.name, "full_name": f"Yard {tag}", "phones": ["919-555-0101"], "emails": [],
-			 "is_primary_contact": False},
-		])
+		self.assertEqual(
+			rows[0]["xpos_contacts"],
+			[
+				{
+					"name": owner.name,
+					"full_name": f"Owner {tag}",
+					"phones": ["919-555-0103", "919-555-0102"],
+					"emails": [f"owner.{tag}@example.com"],
+					"is_primary_contact": True,
+				},
+				{
+					"name": yard.name,
+					"full_name": f"Yard {tag}",
+					"phones": ["919-555-0101"],
+					"emails": [],
+					"is_primary_contact": False,
+				},
+			],
+		)
 		self.assertNotIn("xpos_contacts", rows[1])
 		self.assertEqual(customers._customer_contacts([]), {})

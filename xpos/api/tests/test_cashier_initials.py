@@ -89,7 +89,10 @@ class TestCashierInitialsAtPay(unittest.TestCase):
 		for target, kwargs in (
 			# Taxes (site_hooks.apply_taxes) and FBR fiscalization have their own tests.
 			("xpos.api.site_hooks.apply_taxes", {}),
-			("xpos.x_pos.integrations.fbr.prepare_fiscalization", {"return_value": MagicMock(status="disabled")}),
+			(
+				"xpos.x_pos.integrations.fbr.prepare_fiscalization",
+				{"return_value": MagicMock(status="disabled")},
+			),
 		):
 			patcher = patch(target, **kwargs)
 			patcher.start()
@@ -221,7 +224,6 @@ class TestCashierInitialsAtPay(unittest.TestCase):
 			self.sale(counter_profile(cashiers=[]), pos_cashier="LE")
 		self.assertIn("LE", str(refused.exception))
 		self.invoice.insert.assert_not_called()
-
 
 	def test_a_named_login_is_not_asked_and_the_sale_records_their_name(self):
 		"""Ben sells under his own login: no initials, and the sale says Ben rang it."""
