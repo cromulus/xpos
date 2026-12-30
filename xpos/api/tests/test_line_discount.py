@@ -141,6 +141,30 @@ LINE_FIELDS = [
 ]
 
 
+def _restore_precision(doctype, fieldname, value):
+	from frappe.custom.doctype.property_setter.property_setter import make_property_setter
+
+	make_property_setter(doctype, fieldname, "precision", value, "Select", validate_fields_for_doctype=False)
+	frappe.clear_cache(doctype=doctype)
+
+
+def take_off_line_precision(test):
+	"""Take any line precision a site set off (Mule City's 9) for ``test``, then put it
+	back: the line fields fall back to the currency's 2 places, as at GSC."""
+	for doctype, fieldname in LINE_FIELDS:
+		name = frappe.db.get_value(
+			"Property Setter",
+			{"doc_type": doctype, "field_name": fieldname, "property": "precision"},
+			["name", "value"],
+			as_dict=True,
+		)
+		if name:
+			frappe.db.delete("Property Setter", name.name)
+			test.addCleanup(_restore_precision, doctype, fieldname, name.value)
+		frappe.clear_cache(doctype=doctype)
+	test.assertEqual(frappe.get_meta("Sales Invoice Item").get_field("rate").precision or "", "")
+
+
 class TestOnTwoPlaceLineRates(TestALineDiscountChargesWhatTheCartShowed):
 	"""User story (Beads erpnext-app-ialh): GSC's invoice line keeps its rate to the
 	currency's 2 places, with float_precision 3. The till told the cart 3, so the cart
@@ -151,28 +175,7 @@ class TestOnTwoPlaceLineRates(TestALineDiscountChargesWhatTheCartShowed):
 
 	def setUp(self):
 		super().setUp()
-		# Take any line precision a site set off (Mule City's 9) for this test, then
-		# put it back: the fields fall back to the currency's places, as at GSC.
-		for doctype, fieldname in LINE_FIELDS:
-			name = frappe.db.get_value(
-				"Property Setter",
-				{"doc_type": doctype, "field_name": fieldname, "property": "precision"},
-				["name", "value"],
-				as_dict=True,
-			)
-			if name:
-				frappe.db.delete("Property Setter", name.name)
-				self.addCleanup(self._restore_precision, doctype, fieldname, name.value)
-			frappe.clear_cache(doctype=doctype)
-		self.assertEqual(frappe.get_meta("Sales Invoice Item").get_field("rate").precision or "", "")
-
-	def _restore_precision(self, doctype, fieldname, value):
-		from frappe.custom.doctype.property_setter.property_setter import make_property_setter
-
-		make_property_setter(
-			doctype, fieldname, "precision", value, "Select", validate_fields_for_doctype=False
-		)
-		frappe.clear_cache(doctype=doctype)
+		take_off_line_precision(self)
 
 	def test_the_cart_is_told_the_places_the_line_keeps(self):
 		from xpos.api.settings import _item_rate_precision

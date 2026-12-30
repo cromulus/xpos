@@ -149,6 +149,8 @@ def get_number_format_settings():
 		"currency_precision": system_settings.get("currency_precision") or "",
 		"use_number_format_from_currency": cint(system_settings.get("use_number_format_from_currency")),
 		"hide_currency_symbol": frappe.db.get_default("hide_currency_symbol") or "",
+		# So the cart rounds money as the invoice does (Beads erpnext-app-6ds1).
+		"rounding_method": system_settings.get("rounding_method") or "Banker's Rounding (legacy)",
 	}
 
 

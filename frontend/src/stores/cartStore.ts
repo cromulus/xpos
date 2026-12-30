@@ -55,7 +55,12 @@ import {
 	type CapLine,
 	type DiscountKind,
 } from "@/utils/discountCap";
-import { lineDiscountFromPerUnit, perUnitDiscount, postableLineDiscount } from "@/utils/lineDiscount";
+import {
+	lineDiscountFromPerUnit,
+	perUnitDiscount,
+	postableLineDiscount,
+	postedLineNet,
+} from "@/utils/lineDiscount";
 import { roundTo } from "@/utils/numberFormat";
 import {
 	TYPED_OFFLINE,
@@ -523,14 +528,16 @@ export const useCartStore = defineStore("cart", () => {
 
 	/** A line's net as the invoice posts it: qty × rate less its discount, to the cent. */
 	function lineNet(item: CartItem): number {
-		const itemTotal = item.qty * item.rate;
-		let discount = 0;
-		if (item.discount_percentage) {
-			discount = (itemTotal * item.discount_percentage) / 100;
-		} else if (item.discount_amount) {
-			discount = item.qty < 0 ? -item.discount_amount : item.discount_amount;
-		}
-		return money(itemTotal - discount);
+		// Priced per unit as the invoice line is, then times the quantity (erpnext-app-6ds1).
+		return (
+			postedLineNet(
+				item.qty,
+				normalizeItemRate(item.rate),
+				item.discount_percentage || 0,
+				item.discount_percentage ? 0 : item.discount_amount || 0,
+				itemRatePrecision.value,
+			) || 0
+		);
 	}
 
 	const subtotal = computed(() =>
@@ -2788,12 +2795,8 @@ export const useCartStore = defineStore("cart", () => {
 	function cartReceiptSnapshot(invoiceName: string, cashier: string): ReceiptSnapshot {
 		const snapshotItems = items.value.map((item: CartItem) => {
 			const gross = item.qty * item.rate;
-			let discount = 0;
-			if (item.discount_percentage) {
-				discount = (gross * item.discount_percentage) / 100;
-			} else if (item.discount_amount) {
-				discount = item.qty < 0 ? -item.discount_amount : item.discount_amount;
-			}
+			// The receipt prints amount − discount: the discount is whatever leaves the posted net.
+			const discount = money(gross) - lineNet(item);
 			return {
 				item_code: item.item_code,
 				item_name: item.local_item_name || item.item_name,
@@ -3113,6 +3116,7 @@ export const useCartStore = defineStore("cart", () => {
 		offerGrandTotalDiscountPct,
 		itemCount,
 		subtotal,
+		lineNet,
 		calculatedTaxes,
 		taxAmount,
 		includedTaxAmount,
