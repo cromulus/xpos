@@ -256,9 +256,10 @@ class TestCreateInvoice(unittest.TestCase):
 
 		self.assertEqual(invoice.apply_discount_on, "Grand Total")
 
+	@patch("xpos.api.invoices.line_field_precision", return_value=3)
 	@patch("xpos.api.invoices.frappe")
-	def test_create_invoice_preserves_three_decimal_item_rate(self, mock_frappe):
-		"""Item rates should retain up to three decimals when xpos creates invoices."""
+	def test_create_invoice_preserves_three_decimal_item_rate(self, mock_frappe, _mock_precision):
+		"""Item rates keep the places the invoice line keeps (3 here; GSC's 2, Mule City's 9)."""
 		mock_pos = MagicMock()
 		mock_pos.company = "Test Company"
 		mock_pos.warehouse = "Store - TC"
