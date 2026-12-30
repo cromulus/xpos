@@ -60,11 +60,12 @@ jobs:
             exit 1
           fi
 
+      # No wkhtmltopdf: Ubuntu 24.04 dropped the package and no xpos test renders a PDF.
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libmariadb-dev mariadb-client wkhtmltopdf
+            libmariadb-dev mariadb-client
 
       - name: Add test_site to hosts
         run: echo "127.0.0.1 test_site" | sudo tee -a /etc/hosts
