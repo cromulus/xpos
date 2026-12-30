@@ -50,7 +50,7 @@ vi.mock("@/services/pricingService", () => ({
 import { resolveCartPricing } from "@/services/pricingService";
 import { useCartStore } from "@/stores/cartStore";
 import { useSettingsStore } from "@/stores/settingsStore";
-import { lineDiscountFromPerUnit, perUnitDiscount } from "@/utils/lineDiscount";
+import { lineDiscountFromPerUnit, perUnitDiscount, postableLineDiscount } from "@/utils/lineDiscount";
 import type { POSItem } from "@/types/pos.types";
 
 // Per-pound price of a 35 lb bag at $23.47, at the invoice's 9 places.
@@ -63,8 +63,8 @@ function round(value: number, places: number): number {
 }
 
 /** The line amount the server posts: rate = price_list_rate − discount, amount = rate × qty. */
-function serverLineAmount(qty: number, priceListRate: number, perUnit: number): number {
-	return round(qty * round(priceListRate - perUnit, 9), 2);
+function serverLineAmount(qty: number, priceListRate: number, perUnit: number, places = 9): number {
+	return round(qty * round(priceListRate - perUnit, places), 2);
 }
 
 function feed(rate: number, uom = "Bag"): POSItem {
@@ -213,5 +213,72 @@ describe("a $ line discount at the counter (MuleCity-1msa)", () => {
 		expect(line.discount_percentage).toBe(10);
 		expect(line.discount_amount).toBe(0);
 		expect(cart.subtotal).toBe(36);
+	});
+});
+
+/**
+ * User story (Beads erpnext-app-ialh): at GSC the invoice line keeps its rate to
+ * 2 places. A $ line discount that a 2-place per-unit figure cannot post (\$6.66
+ * off 4 bags at \$10 is \$1.665 a bag) used to show \$33.34 and charge \$33.36.
+ * Now the cart takes the nearest discount below the one typed that the invoice
+ * can post, shows it, and the receipt, the ticket and the invoice agree.
+ */
+describe("a $ line discount on 2-place invoice line rates (GSC)", () => {
+	beforeEach(() => {
+		setActivePinia(createPinia());
+		useSettingsStore().currencyPrecision = {
+			currency_precision: "",
+			float_precision: "3",
+			item_rate_precision: 2,
+		};
+	});
+
+	it.each([
+		// [qty, rate, typed line discount, discount the cart keeps, line total shown and charged]
+		[4, 10, 6.66, 6.64, 33.36],
+		[3, 10, 5, 4.98, 25.02],
+		[7, 1.99, 0.01, 0, 13.93],
+		[12.5, 0.67, 1.23, 1.13, 7.25],
+	])("%s at %s with %s typed off keeps %s off and charges the %s shown", (qty, rate, typed, kept, shown) => {
+		const cart = useCartStore();
+		cart.addItemWithDetails(feed(rate), qty, rate, "Bag");
+		expect(cart.updateItemDiscount(0, "amount", typed)).toBe(kept);
+
+		expect(cart.items[0].discount_amount).toBe(kept);
+		expect(round(cart.subtotal, 2)).toBe(shown);
+
+		const line = cart.getInvoiceData("GSC Counter", "SHIFT-1").items[0];
+		expect(serverLineAmount(qty, line.price_list_rate!, line.discount_amount!, 2)).toBe(shown);
+	});
+
+	it.each([
+		// Discounts a 2-place per-unit figure posts exactly stay as typed.
+		[4, 10, 10, 30],
+		[1, 23.47, 3, 20.47],
+		[3, 10, 6, 24],
+	])("%s at %s with %s off keeps it and charges %s", (qty, rate, typed, shown) => {
+		const cart = useCartStore();
+		cart.addItemWithDetails(feed(rate), qty, rate, "Bag");
+		expect(cart.updateItemDiscount(0, "amount", typed)).toBe(typed);
+		const line = cart.getInvoiceData("GSC Counter", "SHIFT-1").items[0];
+		expect(serverLineAmount(qty, line.price_list_rate!, line.discount_amount!, 2)).toBe(shown);
+	});
+
+	it("settles the discount again when the quantity changes", () => {
+		const cart = useCartStore();
+		cart.addItemWithDetails(feed(10), 4, 10, "Bag");
+		expect(cart.updateItemDiscount(0, "amount", 10)).toBe(10);
+		cart.updateItemQty(0, 3);
+		// $10 over 3 bags cannot post at 2 places; $9.99 ($3.33 a bag) can.
+		expect(cart.items[0].discount_amount).toBe(9.99);
+		const line = cart.getInvoiceData("GSC Counter", "SHIFT-1").items[0];
+		expect(serverLineAmount(3, line.price_list_rate!, line.discount_amount!, 2)).toBe(round(cart.subtotal, 2));
+	});
+
+	it("never takes off more than was typed, and is exact at 9 places", () => {
+		expect(postableLineDiscount(6.66, 4, 10, 2)).toBe(6.64);
+		expect(postableLineDiscount(-6.66, -4, 10, 2)).toBe(-6.64);
+		expect(postableLineDiscount(6.66, 4, 10, 9)).toBe(6.66);
+		expect(postableLineDiscount(1.23, 12.5, POUND_RATE, 9)).toBe(1.23);
 	});
 });

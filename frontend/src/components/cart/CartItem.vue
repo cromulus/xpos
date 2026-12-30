@@ -471,6 +471,17 @@ watch([discountInput, discountType], () => {
 	}
 });
 
+// Show the $ discount the cart settled on: at 2-place line rates one that does not
+// divide by the quantity comes down to one the invoice can post (Beads erpnext-app-ialh).
+watch(
+	() => props.item.discount_amount,
+	(settled) => {
+		if (discountType.value === "amount" && settled && settled !== discountInput.value) {
+			discountInput.value = settled;
+		}
+	},
+);
+
 function applyDiscount() {
 	let val = discountInput.value || 0;
 	const limit = discountLimit();

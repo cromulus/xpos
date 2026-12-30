@@ -119,14 +119,16 @@ def currency_precision_settings() -> dict:
 def _item_rate_precision() -> int:
 	"""Decimals the invoice line keeps for its rate (the price lock's rounding).
 
-	A site may keep more than float_precision (Mule City keeps 9 for per-pound
-	feed prices); a cart rounding a $23.47 bag's pound price to 3 places would
-	show $0.671/lb and $23.49 for 35 lb while the invoice posts $23.47.
+	What ERPNext rounds the till's invoice line rate to (``line_field_precision``):
+	Mule City keeps 9 for per-pound feed prices, so a cart rounding a $23.47 bag's
+	pound price to 3 places would show $0.671/lb and $23.49 for 35 lb while the
+	invoice posts $23.47; GSC keeps 2, so a cart working at float_precision's 3
+	would show a line the invoice cannot post (Beads erpnext-app-ialh).
 	"""
-	from xpos.api.invoices import _get_item_rate_precision
+	from xpos.api.invoices import line_field_precision
+	from xpos.api.utilities import get_invoice_type
 
-	field = frappe.get_meta("Sales Invoice Item").get_field("rate")
-	return max(_get_item_rate_precision(), cint(field.precision) if field else 0)
+	return line_field_precision("rate", f"{get_invoice_type()} Item")
 
 
 def get_number_format_settings():

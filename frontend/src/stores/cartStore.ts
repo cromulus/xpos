@@ -55,7 +55,7 @@ import {
 	type CapLine,
 	type DiscountKind,
 } from "@/utils/discountCap";
-import { lineDiscountFromPerUnit, perUnitDiscount } from "@/utils/lineDiscount";
+import { lineDiscountFromPerUnit, perUnitDiscount, postableLineDiscount } from "@/utils/lineDiscount";
 import { roundTo } from "@/utils/numberFormat";
 import {
 	TYPED_OFFLINE,
@@ -407,6 +407,22 @@ export const useCartStore = defineStore("cart", () => {
 		}
 		return 3;
 	});
+
+	/**
+	 * Hold a line's $ discount to one the invoice can post at the line's rate
+	 * precision, so the screen, the receipt and the invoice agree (Beads
+	 * erpnext-app-ialh). Exact at Mule City's 9 places; at GSC's 2 a discount that
+	 * does not divide by the quantity comes down to the nearest one that does.
+	 */
+	function settleLineDiscount(item: CartItem): void {
+		if (item.discount_percentage || !item.discount_amount) return;
+		item.discount_amount = postableLineDiscount(
+			item.discount_amount,
+			item.qty,
+			normalizeItemRate(item.rate),
+			itemRatePrecision.value,
+		);
+	}
 
 	function normalizeItemRate(rate: number | string): number {
 		const parsed = Number(rate || 0);
@@ -1069,6 +1085,7 @@ export const useCartStore = defineStore("cart", () => {
 					existing.rate = normalizeItemRate(rate);
 					existing.pos_rule_prices = undefined;
 				}
+				settleLineDiscount(existing);
 				return { success: true };
 			}
 		}
@@ -1141,6 +1158,7 @@ export const useCartStore = defineStore("cart", () => {
 		}
 
 		items.value[index].qty = qty;
+		settleLineDiscount(items.value[index]);
 		syncFreeItems();
 		return { success: true };
 	}
@@ -1148,6 +1166,7 @@ export const useCartStore = defineStore("cart", () => {
 	function updateItemRate(index: number, rate: number): void {
 		items.value[index].rate = normalizeItemRate(rate);
 		items.value[index].pos_rule_prices = undefined;
+		settleLineDiscount(items.value[index]);
 		items.value[index].pos_rate_overridden = true;
 	}
 
@@ -1210,9 +1229,10 @@ export const useCartStore = defineStore("cart", () => {
 		} else {
 			items.value[index].discount_amount = applied;
 			items.value[index].discount_percentage = 0;
+			settleLineDiscount(items.value[index]);
 		}
 		items.value[index].pos_pricing_rules = [];
-		return applied;
+		return type === "percentage" ? applied : items.value[index].discount_amount;
 	}
 
 	/**

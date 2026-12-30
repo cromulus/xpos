@@ -40,27 +40,27 @@ def enforce_stock_availability(invoice_doc):
 	validate_stock_on_invoice(invoice_doc)
 
 
-def _get_item_rate_precision():
-	"""Return item rate precision from System Settings float_precision, default 3."""
-	val = frappe.db.get_default("float_precision")
-	try:
-		p = cint(val)
-		return p if p >= 0 else 3
-	except Exception:
-		return 3
+def line_field_precision(fieldname, item_doctype="Sales Invoice Item"):
+	"""Decimals ERPNext keeps on an invoice line's rate-like field.
 
-
-def _item_field_precision(invoice_doc, fieldname):
-	"""Decimals an invoice line keeps for a rate-like field.
-
-	A site may give the line's rate and discount amount more decimals than
-	float_precision (per-pound feed prices use 9); rounding the cart's values to
-	fewer changes the price, e.g. a $0.005/lb discount becomes $0.01.
+	ERPNext rounds the line's rate and discount to the field's own precision: a
+	Currency field with none set takes the currency's (2 at GSC), and a site may set
+	more (Mule City keeps 9 for per-pound feed prices). The cart and this module
+	round to the same places, so ERPNext does not round the line again and move it
+	off what the cart showed (Beads erpnext-app-ialh: float_precision 3 over a
+	2-place rate posted $6.66 off 4 bags as $33.36, not the $33.34 shown).
 	"""
 	from frappe.model.meta import get_field_precision
 
-	child = frappe.get_meta(invoice_doc.meta.get_field("items").options)
-	return max(_get_item_rate_precision(), cint(get_field_precision(child.get_field(fieldname))))
+	field = frappe.get_meta(item_doctype).get_field(fieldname)
+	if not field:
+		return cint(frappe.db.get_default("float_precision")) or 3
+	return cint(get_field_precision(field, currency=frappe.db.get_default("currency")))
+
+
+def _item_field_precision(invoice_doc, fieldname):
+	"""Decimals ``invoice_doc``'s lines keep for a rate-like field (``line_field_precision``)."""
+	return line_field_precision(fieldname, invoice_doc.meta.get_field("items").options)
 
 
 def _resolve_invoice_posting_date(pos, requested_posting_date=None, current_posting_date=None):
