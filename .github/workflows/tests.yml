@@ -97,5 +97,9 @@ jobs:
             --install-app xpos
           bench --site test_site set-config allow_tests true
 
+      # ERPNext's own CI loads its test company, groups and presets this way first.
+      - name: Load ERPNext test data
+        run: cd ~/frappe-bench && bench --site test_site run-tests --lightmode --module erpnext.tests.bootstrap_test_data
+
       - name: Run tests
         run: cd ~/frappe-bench && bench --site test_site run-tests --app xpos

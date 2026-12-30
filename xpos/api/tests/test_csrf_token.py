@@ -66,7 +66,9 @@ class TestGetCsrfToken(unittest.TestCase):
 
 	def test_is_whitelisted_for_get_only(self):
 		self.assertIn(auth.get_csrf_token, frappe.whitelisted)
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[auth.get_csrf_token], ["GET"])
+		# Frappe v16 adds QUERY, the read-only method, to every GET endpoint.
+		methods = set(frappe.allowed_http_methods_for_whitelisted_func[auth.get_csrf_token])
+		self.assertEqual(methods - {"QUERY"}, {"GET"})
 
 
 class TestGetSessionBoot(unittest.TestCase):
@@ -101,7 +103,9 @@ class TestGetSessionBoot(unittest.TestCase):
 
 	def test_is_whitelisted_for_get_only(self):
 		self.assertIn(auth.get_session_boot, frappe.whitelisted)
-		self.assertEqual(frappe.allowed_http_methods_for_whitelisted_func[auth.get_session_boot], ["GET"])
+		# Frappe v16 adds QUERY, the read-only method, to every GET endpoint.
+		methods = set(frappe.allowed_http_methods_for_whitelisted_func[auth.get_session_boot])
+		self.assertEqual(methods - {"QUERY"}, {"GET"})
 
 	def test_the_page_and_the_endpoint_build_the_boot_the_same_way(self):
 		"""Both use frappe.sessions.get and the saved session token, so an offline-started till ends up
