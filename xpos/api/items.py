@@ -921,8 +921,9 @@ def get_price_for_uom(
 def get_item_sales_ranking(company: str, metric: str) -> dict[str, int]:
 	"""Lifetime company sales; returns net revenue, and consolidated tickets count once."""
 	if metric not in {"last_purchase", "revenue", "transactions"}:
-		frappe.throw("Invalid product ranking")
-	rows = frappe.db.sql(
+		frappe.throw(_("Invalid product ranking"))
+	# ``metric`` is one of the three column names checked above; company is a parameter.
+	rows = frappe.db.sql(  # nosemgrep: frappe-sql-format-injection
 		f"""
 		SELECT item_code, MAX(CASE WHEN is_return = 0 THEN posted END) AS last_purchase,
 		SUM(base_net_amount) AS revenue,
