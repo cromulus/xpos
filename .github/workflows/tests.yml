@@ -60,11 +60,12 @@ jobs:
             exit 1
           fi
 
+      # No wkhtmltopdf: Ubuntu 24.04 dropped the package and no xpos test renders a PDF.
       - name: Install system dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            libmariadb-dev mariadb-client wkhtmltopdf
+            libmariadb-dev mariadb-client
 
       - name: Add test_site to hosts
         run: echo "127.0.0.1 test_site" | sudo tee -a /etc/hosts
@@ -95,6 +96,10 @@ jobs:
             --install-app erpnext \
             --install-app xpos
           bench --site test_site set-config allow_tests true
+
+      # ERPNext's own CI loads its test company, groups and presets this way first.
+      - name: Load ERPNext test data
+        run: cd ~/frappe-bench && bench --site test_site run-tests --lightmode --module erpnext.tests.bootstrap_test_data
 
       - name: Run tests
         run: cd ~/frappe-bench && bench --site test_site run-tests --app xpos

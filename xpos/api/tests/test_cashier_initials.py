@@ -74,8 +74,10 @@ class TestCashierInitialsAtPay(unittest.TestCase):
 		self.stub("invoice_currency_of", return_value="USD")
 		self.stub("get_currency_precision", return_value=2)
 		self.stub("get_invoice_type", return_value="Sales Invoice")
-		# The right to sell and the return lookup have their own tests.
+		# The right to sell (check_may_sell: test_invoice_customer_scope) and the
+		# return lookup have their own tests.
 		self.stub("resolve_pos_profile")
+		self.stub("check_may_sell")
 		self.stub("_validate_return_invoice", side_effect=lambda against, customer, items: items)
 		# Who may return has its own tests (test_return_rights).
 		self.stub("require_return_rights")
@@ -87,7 +89,10 @@ class TestCashierInitialsAtPay(unittest.TestCase):
 		for target, kwargs in (
 			# Taxes (site_hooks.apply_taxes) and FBR fiscalization have their own tests.
 			("xpos.api.site_hooks.apply_taxes", {}),
-			("xpos.x_pos.integrations.fbr.prepare_fiscalization", {"return_value": MagicMock(status="disabled")}),
+			(
+				"xpos.x_pos.integrations.fbr.prepare_fiscalization",
+				{"return_value": MagicMock(status="disabled")},
+			),
 		):
 			patcher = patch(target, **kwargs)
 			patcher.start()
@@ -219,7 +224,6 @@ class TestCashierInitialsAtPay(unittest.TestCase):
 			self.sale(counter_profile(cashiers=[]), pos_cashier="LE")
 		self.assertIn("LE", str(refused.exception))
 		self.invoice.insert.assert_not_called()
-
 
 	def test_a_named_login_is_not_asked_and_the_sale_records_their_name(self):
 		"""Ben sells under his own login: no initials, and the sale says Ben rang it."""

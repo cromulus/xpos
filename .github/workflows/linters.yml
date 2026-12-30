@@ -19,6 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Python 3.10
         uses: actions/setup-python@v7
@@ -30,6 +32,10 @@ jobs:
         uses: pre-commit/action@v3.0.1
         env:
           SKIP: no-commit-to-branch,prettier,eslint
+        with:
+          # Only the files this PR changes: a repo-wide run fails on formatting
+          # that is already on the base branch.
+          extra_args: --from-ref ${{ github.event.pull_request.base.sha }} --to-ref ${{ github.event.pull_request.head.sha }}
 
       - name: Download Semgrep rules
         run: git clone --depth 1 https://github.com/frappe/semgrep-rules.git frappe-semgrep-rules
@@ -38,6 +44,9 @@ jobs:
         run: pip install semgrep
 
       - name: Run Semgrep rules
+        env:
+          # Report only findings this PR adds, not ones already on the base branch.
+          SEMGREP_BASELINE_REF: ${{ github.event.pull_request.base.sha }}
         run: |
           semgrep ci \
             --config ./frappe-semgrep-rules/rules \
