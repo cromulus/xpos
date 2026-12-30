@@ -284,7 +284,7 @@ import { useCartStore } from "@/stores/cartStore";
 import { useItemStore } from "@/stores/itemStore";
 import { Button } from "@/components/ui/button";
 import { Package, Minus, Plus, Trash2, Percent, ChevronDown } from "lucide-vue-next";
-import type { ItemUOM, POSItem } from "@/types/pos.types";
+import type { CartItem as CartLine, ItemUOM, POSItem } from "@/types/pos.types";
 import __ from "@/lib/translate";
 import { useMoney } from "@/composables/useMoney";
 import { roundTo } from "@/utils/numberFormat";
@@ -344,7 +344,7 @@ const formatDiscount = computed(() => {
 const discountAmount = computed(() => {
 	if (props.item.discount_percentage > 0) {
 		// What the % takes off the line as the invoice prices it, per unit (erpnext-app-6ds1).
-		return roundTo(props.item.qty * props.item.rate, 2) - cartStore.lineNet(props.item);
+		return roundTo(props.item.qty * props.item.rate, 2) - cartStore.lineNet(props.item as CartLine);
 	}
 	const amt = props.item.discount_amount || 0;
 	return props.item.qty < 0 ? -amt : amt;
@@ -357,7 +357,7 @@ const lineTotal = computed(() => {
 	const quoted = cartStore.quotedLineAmount(props.item.uid);
 	if (quoted !== null) return quoted;
 	// The line as the invoice posts it, by the site's rounding (MuleCity-2un7, erpnext-app-6ds1).
-	return cartStore.lineNet(props.item);
+	return cartStore.lineNet(props.item as CartLine);
 });
 
 onMounted(async () => {
