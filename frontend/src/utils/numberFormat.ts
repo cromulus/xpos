@@ -29,6 +29,8 @@ export interface NumberFormatSettings {
 	currency_precision: number | string;
 	use_number_format_from_currency: number | boolean;
 	hide_currency_symbol: number | boolean | string;
+	/** System Settings > Rounding Method; "" (an old cache) rounds half away from zero, as before. */
+	rounding_method?: string;
 }
 
 const FALLBACK_SETTINGS: NumberFormatSettings = {
@@ -37,6 +39,7 @@ const FALLBACK_SETTINGS: NumberFormatSettings = {
 	currency_precision: "",
 	use_number_format_from_currency: 0,
 	hide_currency_symbol: 0,
+	rounding_method: "",
 };
 
 let settings: NumberFormatSettings | null = null;
@@ -59,6 +62,7 @@ export function normalizeSettings(source: Partial<NumberFormatSettings> | null |
 		currency_precision: source?.currency_precision ?? "",
 		use_number_format_from_currency: source?.use_number_format_from_currency ?? 0,
 		hide_currency_symbol: source?.hide_currency_symbol ?? 0,
+		rounding_method: (source?.rounding_method as string) || "",
 	} satisfies NumberFormatSettings;
 }
 
@@ -130,12 +134,28 @@ export function precisionFromNumberFormat(format?: string | null): number {
 	return trailing === 3 && separatorCount === 1 ? 0 : trailing;
 }
 
-export function roundTo(value: number, precision: number): number {
+/**
+ * Round as ERPNext does on this site (``frappe.utils.flt``, System Settings > Rounding
+ * Method). "Banker's Rounding" takes an exact half to the even digit: GSC's 7% tax on
+ * $11.50 is $0.805, which the invoice posts as $0.80, where half away from zero showed
+ * $0.81 (Beads erpnext-app-6ds1). "Commercial Rounding" (Mule City) and an unknown
+ * method round half away from zero, as the cart always did; "Banker's Rounding
+ * (legacy)" does so too except to whole numbers, as Frappe's.
+ */
+export function roundTo(
+	value: number,
+	precision: number,
+	method: string = numberFormatSettings().rounding_method || "",
+): number {
 	if (!Number.isFinite(value)) return 0;
 
 	const factor = 10 ** precision;
 	const scaled = Number((Math.abs(value) * factor).toPrecision(15));
-	const rounded = Math.round(scaled) / factor;
+	const floor = Math.floor(scaled);
+	const half = Math.abs(scaled - floor - 0.5) < 1e-9;
+	const toEven = method === "Banker's Rounding" || (method === "Banker's Rounding (legacy)" && !precision);
+	const whole = half && toEven ? (floor % 2 === 0 ? floor : floor + 1) : Math.round(scaled);
+	const rounded = whole / factor;
 
 	return value < 0 ? -rounded : rounded;
 }

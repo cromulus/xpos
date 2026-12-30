@@ -14,11 +14,7 @@
  * cent the cart showed.
  */
 
-/** Round half away from zero at ``places``, as Frappe's Commercial Rounding does. */
-function roundTo(value: number, places: number): number {
-	const factor = 10 ** places;
-	return (Math.sign(value) * Math.round(Math.abs(value) * factor)) / factor;
-}
+import { roundTo } from "@/utils/numberFormat";
 
 /** Discount per unit = line discount / |qty|, as the server takes it. */
 function share(lineDiscount: number, qty: number, precision: number): number {
@@ -95,4 +91,32 @@ export function postableLineDiscount(
 /** The discount on the whole line for a per-unit discount the server posted. */
 export function lineDiscountFromPerUnit(perUnit: number, qty: number): number {
 	return Math.abs(perUnit || 0) * Math.abs(qty || 0);
+}
+
+/**
+ * A line's net as the invoice posts it, to the cent, by the site's rounding
+ * (``xpos.api.invoices``: ``rate = price_list_rate × (1 − pct/100)`` or
+ * ``price_list_rate − per-unit discount`` at the line's rate precision, then
+ * ``amount = rate × qty``). At GSC's 2 places a % line is priced per unit first:
+ * 10% off 7 at $0.95 is $0.855 a unit, posted as $0.86 (the even cent), so $6.02,
+ * where 10% off the $6.65 line showed $5.99 (Beads erpnext-app-6ds1). At Mule
+ * City's 9 places the two agree to the cent.
+ */
+export function postedLineNet(
+	qty: number,
+	rate: number,
+	discountPercentage: number,
+	lineDiscount: number,
+	precision: number,
+): number {
+	const units = Math.abs(qty || 0);
+	let netRate = rate || 0;
+	const pct = roundTo(discountPercentage || 0, 2);
+	if (pct) {
+		netRate = roundTo(netRate * (1 - pct / 100), precision);
+	} else if (lineDiscount) {
+		netRate = roundTo(netRate - perUnitDiscount(lineDiscount, qty, netRate, precision), precision);
+	}
+	const net = roundTo(units * netRate, 2);
+	return qty < 0 ? -net : net;
 }

@@ -1,0 +1,15 @@
+{
+	"_about": "One-line GSC counter tickets at 2-place line rates, Banker's Rounding, 7% tax On Net Total (Beads erpnext-app-6ds1). The cart (frontend/tests/roundingVectors.spec.ts) and the server (xpos/api/tests/test_rounding_vectors.py) must both come to net, tax and grand_total. Values from frappe.utils.flt(..., rounding_method=\"Banker's Rounding\").",
+	"rounding_method": "Banker's Rounding",
+	"item_rate_precision": 2,
+	"tax_rate": 7,
+	"vectors": [
+		{"name": "10% off 7 at $0.95: $0.855 a unit posts as $0.86", "qty": 7, "rate": 0.95, "discount_percentage": 10, "typed_discount": 0, "per_unit_discount": 0, "net": 6.02, "tax": 0.42, "grand_total": 6.44},
+		{"name": "10.32% off 3 at $12.99 (AGI dealer parts)", "qty": 3, "rate": 12.99, "discount_percentage": 10.32, "typed_discount": 0, "per_unit_discount": 0, "net": 34.95, "tax": 2.45, "grand_total": 37.4},
+		{"name": "17.92% off 1 at $1249.00 (AGI dealer wholegoods)", "qty": 1, "rate": 1249.0, "discount_percentage": 17.92, "typed_discount": 0, "per_unit_discount": 0, "net": 1025.18, "tax": 71.76, "grand_total": 1096.94},
+		{"name": "20% off 7.5 ft at $1.37 (GSI parts retail)", "qty": 7.5, "rate": 1.37, "discount_percentage": 20, "typed_discount": 0, "per_unit_discount": 0, "net": 8.25, "tax": 0.58, "grand_total": 8.83},
+		{"name": "12.5 lb at $0.69: $8.625 posts as $8.62", "qty": 12.5, "rate": 0.69, "discount_percentage": 0, "typed_discount": 0, "per_unit_discount": 0, "net": 8.62, "tax": 0.6, "grand_total": 9.22},
+		{"name": "1 at $11.50: 7% is $0.805, posted as $0.80", "qty": 1, "rate": 11.5, "discount_percentage": 0, "typed_discount": 0, "per_unit_discount": 0, "net": 11.5, "tax": 0.8, "grand_total": 12.3},
+		{"name": "$6.66 typed off 4 at $10 settles to $6.64", "qty": 4, "rate": 10.0, "discount_percentage": 0, "typed_discount": 6.66, "per_unit_discount": 1.66, "net": 33.36, "tax": 2.34, "grand_total": 35.7}
+	]
+}

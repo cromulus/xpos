@@ -342,9 +342,9 @@ const formatDiscount = computed(() => {
 });
 
 const discountAmount = computed(() => {
-	const total = props.item.qty * props.item.rate;
 	if (props.item.discount_percentage > 0) {
-		return (total * props.item.discount_percentage) / 100;
+		// What the % takes off the line as the invoice prices it, per unit (erpnext-app-6ds1).
+		return roundTo(props.item.qty * props.item.rate, 2) - cartStore.lineNet(props.item);
 	}
 	const amt = props.item.discount_amount || 0;
 	return props.item.qty < 0 ? -amt : amt;
@@ -356,9 +356,8 @@ const checking = computed(() => cartStore.lineChecking(props.item.uid));
 const lineTotal = computed(() => {
 	const quoted = cartStore.quotedLineAmount(props.item.uid);
 	if (quoted !== null) return quoted;
-	const total = props.item.qty * props.item.rate;
-	// Half away from zero, as the invoice rounds a return's negative line (MuleCity-2un7).
-	return roundTo(total - discountAmount.value, 2);
+	// The line as the invoice posts it, by the site's rounding (MuleCity-2un7, erpnext-app-6ds1).
+	return cartStore.lineNet(props.item);
 });
 
 onMounted(async () => {
