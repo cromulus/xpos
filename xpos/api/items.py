@@ -137,7 +137,9 @@ def sale_uoms(item_codes: list[str]) -> dict[str, tuple[str, float]]:
 	return units
 
 
-def sale_unit(item_code: str, price_list: str | None, uom: str | None = None, customer: str | None = None) -> dict:
+def sale_unit(
+	item_code: str, price_list: str | None, uom: str | None = None, customer: str | None = None
+) -> dict:
 	"""uom, conversion_factor and rate for a new sale line of one item.
 
 	The item's default sale unit (``sale_uoms``) unless a unit is given, e.g. a
@@ -175,9 +177,9 @@ def get_sale_unit(item_code: str, pos_profile: str, uom: str, customer: str | No
 		"UOM Conversion Detail", {"parent": item_code, "parenttype": "Item", "uom": uom}
 	):
 		frappe.throw(_("{0} is not a unit of {1}").format(uom, item_code))
-	price_list = frappe.get_cached_value("POS Profile", pos_profile, "selling_price_list") or frappe.db.get_single_value(
-		"Selling Settings", "selling_price_list"
-	)
+	price_list = frappe.get_cached_value(
+		"POS Profile", pos_profile, "selling_price_list"
+	) or frappe.db.get_single_value("Selling Settings", "selling_price_list")
 	return sale_unit(item_code, price_list, uom=uom, customer=customer)
 
 
@@ -367,7 +369,8 @@ def get_pos_items(
 			"weight_per_unit",
 			# Cache the configured search values too, so aliases work offline.
 			*[
-				field for field in config["fields"]
+				field
+				for field in config["fields"]
 				if field not in {"name", "item_code", "item_name", "local_item_name", "description"}
 			],
 		],
@@ -660,9 +663,16 @@ def get_item_detail(
 	price_list: str | None = None,
 	customer: str | None = None,
 ):
-	"""Get detailed info for a single item including batches, serial nos, UOMs, and pricing."""
-	pos = frappe.get_cached_doc("POS Profile", pos_profile)
-	warehouse = warehouse or pos.warehouse
+	"""Get detailed info for a single item including batches, serial nos, UOMs, and pricing.
+
+	Only for a profile the caller has a seat on, and only for its warehouse (or one
+	under it when it is a group): the lots below are read without ERPNext's Batch
+	permission, so the shared till login sees them (Beads erpnext-app-6gst).
+	"""
+	from xpos.api.profiles import resolve_pos_profile
+
+	pos = resolve_pos_profile(pos_profile)
+	warehouse = _profile_warehouse(pos, warehouse)
 	price_list = price_list or pos.selling_price_list
 	today = nowdate()
 
@@ -911,8 +921,9 @@ def get_price_for_uom(
 def get_item_sales_ranking(company: str, metric: str) -> dict[str, int]:
 	"""Lifetime company sales; returns net revenue, and consolidated tickets count once."""
 	if metric not in {"last_purchase", "revenue", "transactions"}:
-		frappe.throw("Invalid product ranking")
-	rows = frappe.db.sql(
+		frappe.throw(_("Invalid product ranking"))
+	# ``metric`` is one of the three column names checked above; company is a parameter.
+	rows = frappe.db.sql(  # nosemgrep: frappe-sql-format-injection
 		f"""
 		SELECT item_code, MAX(CASE WHEN is_return = 0 THEN posted END) AS last_purchase,
 		SUM(base_net_amount) AS revenue,
@@ -1080,6 +1091,23 @@ def get_pending_pos_batch_qty_map(
 	return {(r.batch_no, r.warehouse): flt(r.total_qty) for r in rows}
 
 
+def _profile_warehouse(pos, warehouse: str | None = None) -> str | None:
+	"""``warehouse`` if it is the profile's own or one under it, else refuse.
+
+	Stands in for the warehouse check ERPNext's ``get_batch_qty`` makes
+	(``require_user_permission``): a cashier reads stock where their register sells.
+	"""
+	if not warehouse or warehouse == pos.warehouse:
+		return pos.warehouse
+	if pos.warehouse and frappe.db.get_value("Warehouse", pos.warehouse, "is_group"):
+		if warehouse in (frappe.db.get_descendants("Warehouse", pos.warehouse) or []):
+			return warehouse
+	frappe.throw(
+		_("POS Profile {0} does not sell from warehouse {1}.").format(pos.name, warehouse),
+		frappe.PermissionError,
+	)
+
+
 def _get_batch_data(item_code: str, warehouse: str, today: str | None = None):
 	"""Fetch available (non-expired) batches for an item in warehouse.
 
@@ -1089,13 +1117,21 @@ def _get_batch_data(item_code: str, warehouse: str, today: str | None = None):
 	legacy ``sle.batch_no`` rows together, ordered by the Stock Settings pick
 	order (FIFO / LIFO / Expiry). ``for_stock_levels`` keeps it from taking the
 	unconsolidated POS Invoice qty off: ``get_pending_batch_qty`` does that here.
-	Its queries and ``frappe.get_all`` skip permission checks, so the shared
-	cashier login sees the same lots without read on Batch or the bundle.
+	The shared cashier login has no read on Batch or the bundle. ERPNext 16.62's
+	``get_batch_qty`` refuses it (``has_permission("Batch", "select")``), so this
+	reads through the function that one wraps, as ERPNext's own returns and
+	reservations do. The caller, ``get_item_detail``, has checked the cashier's
+	seat on the profile and held the warehouse to the profile's (erpnext-app-6gst).
 	"""
-	from erpnext.stock.doctype.batch.batch import get_batch_qty
-
 	today = today or nowdate()
-	rows = get_batch_qty(item_code=item_code, warehouse=warehouse, for_stock_levels=True) or []
+	try:
+		from erpnext.stock.doctype.serial_and_batch_bundle.serial_and_batch_bundle import (
+			get_batch_qty_for_stock,
+		)
+	except ImportError:  # an ERPNext before the wrapper checked permissions
+		from erpnext.stock.doctype.batch.batch import get_batch_qty as get_batch_qty_for_stock
+
+	rows = get_batch_qty_for_stock(item_code=item_code, warehouse=warehouse, for_stock_levels=True) or []
 
 	qty_by_batch: dict[str, float] = {}
 	for row in rows:

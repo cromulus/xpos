@@ -8,8 +8,6 @@ Stock Entry (which makes the bundles) and the picker must list both, with their
 quantities, for an administrator and for the shared cashier login.
 """
 
-import unittest
-
 import frappe
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, flt, today
@@ -113,30 +111,60 @@ class TestBatchPickerReadsBundles(IntegrationTestCase):
 		)
 		self.assertEqual(str(picker[self.old_lot]["manufacturing_date"]), str(add_days(today(), -2)))
 
-	# ERPNext 16.62's get_batch_qty checks Batch select and the warehouse, so a till login
-	# without stock roles is refused; the fix needs get_item_detail to check the profile seat
-	# first (Beads erpnext-app-6gst). Remove this mark with that fix.
-	@unittest.expectedFailure
-	def test_the_shared_cashier_login_sees_the_same_lots(self):
+	def _cashier(self, seat=True):
+		"""A till login like Mule City's shared one: cashier roles, no stock roles."""
 		missing = [role for role in CASHIER_ROLES if not frappe.db.exists("Role", role)]
 		if missing:
 			self.skipTest(f"no role {missing} on this site")
 		user = frappe.get_doc(
 			{
 				"doctype": "User",
-				"email": f"till.{self.run}@lots.test",
+				"email": f"till.{self.run}.{int(seat)}@lots.test",
 				"first_name": "Till",
 				"send_welcome_email": 0,
 				"roles": [{"role": role} for role in CASHIER_ROLES],
 			}
 		).insert()
 		self.assertEqual(set(frappe.get_roles(user.name)) & {"Stock User", "Stock Manager"}, set())
+		if seat:
+			# A seat on the register, as the shared login has (POS Profile > Applicable for Users).
+			frappe.get_doc(
+				{
+					"doctype": "POS Profile User",
+					"parent": self.profile,
+					"parenttype": "POS Profile",
+					"parentfield": "applicable_for_users",
+					"user": user.name,
+				}
+			).db_insert()
 		self.addCleanup(frappe.set_user, "Administrator")
 		frappe.set_user(user.name)
+		return user.name
+
+	def test_the_shared_cashier_login_sees_the_same_lots(self):
+		"""ERPNext 16.62's get_batch_qty refuses a login without Batch read (erpnext-app-6gst)."""
+		self._cashier()
 		picker = self._picker()
 		self.assertEqual(
 			{lot: flt(b["qty"]) for lot, b in picker.items()}, {self.old_lot: 7, self.new_lot: 5}
 		)
+
+	def test_negative_a_login_without_a_seat_on_the_register_sees_no_lots(self):
+		self._cashier(seat=False)
+		with self.assertRaises(frappe.PermissionError):
+			self._picker()
+
+	def test_negative_a_cashier_sees_no_lots_in_a_warehouse_the_register_does_not_sell_from(self):
+		other = frappe.get_doc(
+			{
+				"doctype": "Warehouse",
+				"warehouse_name": f"XPOS Back Room {self.run}",
+				"company": self.company,
+			}
+		).insert()
+		self._cashier()
+		with self.assertRaises(frappe.PermissionError):
+			get_item_detail(self.item, self.profile, warehouse=other.name)
 
 	def test_negative_a_sold_out_lot_and_an_expired_lot_are_not_offered(self):
 		expired = self._lot("EXP", expiry_date=add_days(today(), 30))
