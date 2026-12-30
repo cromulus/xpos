@@ -40,7 +40,7 @@ def enforce_stock_availability(invoice_doc):
 	validate_stock_on_invoice(invoice_doc)
 
 
-def line_field_precision(fieldname, item_doctype="Sales Invoice Item"):
+def line_field_precision(fieldname, item_doctype="Sales Invoice Item", currency=None):
 	"""Decimals ERPNext keeps on an invoice line's rate-like field.
 
 	ERPNext rounds the line's rate and discount to the field's own precision: a
@@ -55,12 +55,14 @@ def line_field_precision(fieldname, item_doctype="Sales Invoice Item"):
 	field = frappe.get_meta(item_doctype).get_field(fieldname)
 	if not field:
 		return cint(frappe.db.get_default("float_precision")) or 3
-	return cint(get_field_precision(field, currency=frappe.db.get_default("currency")))
+	return cint(get_field_precision(field, currency=currency or frappe.db.get_default("currency")))
 
 
 def _item_field_precision(invoice_doc, fieldname):
 	"""Decimals ``invoice_doc``'s lines keep for a rate-like field (``line_field_precision``)."""
-	return line_field_precision(fieldname, invoice_doc.meta.get_field("items").options)
+	return line_field_precision(
+		fieldname, invoice_doc.meta.get_field("items").options, currency=invoice_doc.get("currency")
+	)
 
 
 def _resolve_invoice_posting_date(pos, requested_posting_date=None, current_posting_date=None):

@@ -494,8 +494,8 @@ watch([discountInput, discountType], () => {
 watch(
 	() => props.item.discount_amount,
 	(settled) => {
-		if (discountType.value === "amount" && settled && settled !== discountInput.value) {
-			discountInput.value = settled;
+		if (discountType.value === "amount" && settled !== discountInput.value) {
+			discountInput.value = settled || 0;
 		}
 	},
 );
@@ -505,6 +505,8 @@ function applyDiscount() {
 	const limit = discountLimit();
 	if (limit !== null) val = Math.min(val, limit);
 	emit("update-discount", props.index, discountType.value, val);
+	// The store settles a $ discount at once; show what it kept, even if unchanged.
+	if (discountType.value === "amount") discountInput.value = props.item.discount_amount || 0;
 }
 
 function focusAdjacentItem(direction: number, field: "qty" | "rate") {

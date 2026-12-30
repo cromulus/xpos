@@ -461,8 +461,9 @@ export const useCartStore = defineStore("cart", () => {
 	 */
 	function settleLineDiscount(item: CartItem): void {
 		if (item.discount_percentage || !item.discount_amount) return;
+		// From the amount typed, so a quantity changed and changed back gives it all back.
 		item.discount_amount = postableLineDiscount(
-			item.discount_amount,
+			item.pos_typed_discount ?? item.discount_amount,
 			item.qty,
 			normalizeItemRate(item.rate),
 			itemRatePrecision.value,
@@ -1295,9 +1296,11 @@ export const useCartStore = defineStore("cart", () => {
 		if (type === "percentage") {
 			items.value[index].discount_percentage = applied;
 			items.value[index].discount_amount = 0;
+			items.value[index].pos_typed_discount = undefined;
 		} else {
 			items.value[index].discount_amount = applied;
 			items.value[index].discount_percentage = 0;
+			items.value[index].pos_typed_discount = applied || undefined;
 			settleLineDiscount(items.value[index]);
 		}
 		items.value[index].pos_pricing_rules = [];
@@ -1373,6 +1376,7 @@ export const useCartStore = defineStore("cart", () => {
 		item.rate = normalizeItemRate(rate);
 		item.pos_rule_prices = undefined;
 		if (!item.discount_percentage) item.discount_amount = 0;
+		item.pos_typed_discount = undefined;
 		item.pos_pricing_rules = [];
 		item.pos_rule_rate = undefined;
 		syncFreeItems();
@@ -1640,6 +1644,7 @@ export const useCartStore = defineStore("cart", () => {
 				const unitDiscount = update.discount_percentage ? 0 : update.discount_amount || 0;
 				item.discount_percentage = update.discount_percentage;
 				item.discount_amount = lineDiscountFromPerUnit(unitDiscount, item.qty);
+				item.pos_typed_discount = undefined;
 				item.pos_pricing_rules = update.pricing_rules;
 				// The rule's price, kept for the discount cap after a counter discount replaces it.
 				item.pos_rule_rate = item.discount_percentage
@@ -1653,6 +1658,7 @@ export const useCartStore = defineStore("cart", () => {
 				if (item.pos_pricing_rules?.length) {
 					item.discount_percentage = 0;
 					item.discount_amount = 0;
+					item.pos_typed_discount = undefined;
 					item.pos_pricing_rules = [];
 				}
 				item.pos_rule_rate = undefined;
@@ -1776,6 +1782,7 @@ export const useCartStore = defineStore("cart", () => {
 			if (!item.pos_is_offer) {
 				item.discount_percentage = 0;
 				item.discount_amount = 0;
+				item.pos_typed_discount = undefined;
 				item.pos_pricing_rules = [];
 			}
 		}

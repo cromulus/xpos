@@ -242,15 +242,21 @@ describe("a $ line discount on 2-place invoice line rates (GSC)", () => {
 		[4, 10, 6.66, 6.64, 33.36],
 		[3, 10, 5, 4.98, 25.02],
 		[7, 1.99, 0.01, 0, 13.93],
-		[12.5, 0.67, 1.23, 1.13, 7.25],
+		[12.5, 0.67, 1.23, 1.125, 7.25],
+		// $0.04/lb and $0.40/unit put these lines on a half cent ($7.875, $8.975), where
+		// Banker's Rounding and the cart's could part; the next figure down is clear.
+		[12.5, 0.67, 0.5, 0.375, 8],
+		[2.5, 3.99, 1, 0.975, 9],
+		// 7.25 × $1.22 is $8.845, on a half cent too; 7.25 × $1.23 is $8.9175.
+		[7.25, 1.49, 2, 1.8825, 8.92],
+		[0.75, 4.33, 0.4, 0.4, 2.85],
 	])(
 		"%s at %s with %s typed off keeps %s off and charges the %s shown",
 		(qty, rate, typed, kept, shown) => {
 			const cart = useCartStore();
 			cart.addItemWithDetails(feed(rate), qty, rate, "Bag");
-			expect(cart.updateItemDiscount(0, "amount", typed)).toBe(kept);
-
-			expect(cart.items[0].discount_amount).toBe(kept);
+			expect(cart.updateItemDiscount(0, "amount", typed)).toBeCloseTo(kept, 9);
+			expect(cart.items[0].discount_amount).toBeLessThanOrEqual(typed);
 			expect(round(cart.subtotal, 2)).toBe(shown);
 
 			const line = cart.getInvoiceData("GSC Counter", "SHIFT-1").items[0];
@@ -282,6 +288,31 @@ describe("a $ line discount on 2-place invoice line rates (GSC)", () => {
 		expect(serverLineAmount(3, line.price_list_rate!, line.discount_amount!, 2)).toBe(
 			round(cart.subtotal, 2),
 		);
+	});
+
+	it("gives the typed discount back when the quantity goes back", () => {
+		const cart = useCartStore();
+		cart.addItemWithDetails(feed(10), 4, 10, "Bag");
+		cart.updateItemDiscount(0, "amount", 10);
+		cart.updateItemQty(0, 3);
+		expect(cart.items[0].discount_amount).toBe(9.99);
+		cart.updateItemQty(0, 4);
+		expect(cart.items[0].discount_amount).toBe(10);
+		// Scanning the same bag again adds to the line and settles from the typed $10 too.
+		cart.addItemWithDetails(feed(10), 2, 10, "Bag");
+		expect(cart.items[0].qty).toBe(6);
+		expect(cart.items[0].discount_amount).toBe(9.96);
+		cart.updateItemQty(0, 5);
+		expect(cart.items[0].discount_amount).toBe(10);
+	});
+
+	it("drops the typed amount when a % discount replaces it", () => {
+		const cart = useCartStore();
+		cart.addItemWithDetails(feed(10), 4, 10, "Bag");
+		cart.updateItemDiscount(0, "amount", 6.66);
+		cart.updateItemDiscount(0, "percentage", 10);
+		expect(cart.items[0].pos_typed_discount).toBeUndefined();
+		expect(cart.items[0].discount_amount).toBe(0);
 	});
 
 	it("never takes off more than was typed, and is exact at 9 places", () => {

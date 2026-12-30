@@ -72,13 +72,24 @@ export function postableLineDiscount(
 	const typed = Math.abs(lineDiscount || 0);
 	if (!typed || !units) return lineDiscount || 0;
 	const shown = Math.round((units * rate - typed + Number.EPSILON) * 100) / 100;
-	const posted = (perUnit: number) => roundTo(postedLine(units, rate, perUnit, precision), 2);
-	if (Math.abs(posted(perUnitDiscount(typed, qty, rate, precision)) - shown) < 0.005 - 1e-7)
-		return lineDiscount;
+	// perUnitDiscount's own test: the posted line inside the shown cent, clear of its edges.
+	const line = postedLine(units, rate, perUnitDiscount(typed, qty, rate, precision), precision);
+	if (Math.abs(line - shown) < 0.005 - 1e-7) return lineDiscount;
 	const step = 10 ** -precision;
-	// The largest per-unit figure at ``precision`` that takes no more off than typed.
-	const below = roundTo(Math.floor(typed / units / step + 1e-9) * step, precision);
-	return Math.sign(lineDiscount) * Math.max(0, roundTo(units * rate - posted(below), 2));
+	// The largest per-unit figure at ``precision`` that takes no more off than typed and
+	// leaves the line clear of a half cent: 7.25 lb at $1.22 is $8.845, which Banker's
+	// Rounding (GSC) posts as $8.84 and the cart would show as $8.85.
+	const largest = Math.floor(typed / units / step + 1e-9);
+	for (let k = largest; k >= 0; k--) {
+		const perUnit = roundTo(k * step, precision);
+		const candidate = postedLine(units, rate, perUnit, precision);
+		const cents = Math.abs(candidate * 100 - Math.trunc(candidate * 100));
+		if (Math.abs(cents - 0.5) < 1e-6) continue;
+		// Not rounded to the cent: 12.5 lb at $0.67 is $8.375, and $1.125 off leaves the
+		// $7.25 posted exactly, where $1.13 off would leave $7.245, on a cent's edge.
+		return Math.sign(lineDiscount) * roundTo(units * rate - roundTo(candidate, 2), 9);
+	}
+	return 0;
 }
 
 /** The discount on the whole line for a per-unit discount the server posted. */
