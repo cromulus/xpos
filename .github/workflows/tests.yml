@@ -101,5 +101,9 @@ jobs:
       - name: Load ERPNext test data
         run: cd ~/frappe-bench && bench --site test_site run-tests --lightmode --module erpnext.tests.bootstrap_test_data
 
+      # A counter POS Profile on the test company, so the till tests that need one run.
+      - name: Make a CI counter POS Profile
+        run: cd ~/frappe-bench && bench --site test_site console < "${GITHUB_WORKSPACE}/xpos/.github/ci/counter_profile.py"
+
       - name: Run tests
         run: cd ~/frappe-bench && bench --site test_site run-tests --app xpos

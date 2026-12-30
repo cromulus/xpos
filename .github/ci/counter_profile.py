@@ -1,0 +1,43 @@
+# CI only: a counter POS Profile on ERPNext's test company, so the till's integration tests
+# that need one run in CI instead of skipping (Beads erpnext-app-nnxx). Run after
+# erpnext.tests.bootstrap_test_data, with: bench --site test_site console < this file.
+# test_replay_rounding still skips: it needs Mule City's own site app and profile.
+import frappe
+
+COMPANY = "_Test Company"
+PROFILE = "XPOS CI Counter"
+company = frappe.get_doc("Company", COMPANY)
+cash_account = company.default_cash_account or frappe.db.get_value(
+	"Account", {"company": COMPANY, "account_type": "Cash", "is_group": 0}, "name")
+warehouse = frappe.db.get_value("Warehouse", {"company": COMPANY, "is_group": 0, "warehouse_name": "_Test Warehouse"}, "name")
+leaf_group = frappe.db.get_value("Customer Group", {"is_group": 0, "name": "_Test Customer Group"}, "name")
+
+# Cash lands in the company's cash account; the tender has no currency of its own.
+cash = frappe.get_doc("Mode of Payment", "Cash")
+if not any(row.company == COMPANY for row in cash.accounts):
+	cash.append("accounts", {"company": COMPANY, "default_account": cash_account})
+	cash.save()
+
+# The roles Mule City's cashier tests give their test users (test_batch_picker, test_walk_in_cache).
+if not frappe.db.exists("Role", "Mule POS Cashier"):
+	frappe.get_doc({"doctype": "Role", "role_name": "Mule POS Cashier", "desk_access": 1}).insert()
+
+if not frappe.db.exists("POS Profile", PROFILE):
+	frappe.get_doc({
+		"doctype": "POS Profile",
+		"name": PROFILE,
+		"company": COMPANY,
+		"currency": company.default_currency,
+		"warehouse": warehouse,
+		"selling_price_list": "Standard Selling",
+		"write_off_account": company.write_off_account,
+		"write_off_cost_center": company.cost_center,
+		"cost_center": company.cost_center,
+		"write_off_limit": 1,
+		"update_stock": 1,
+		"payments": [{"mode_of_payment": "Cash", "default": 1}],
+		"customer_groups": [{"customer_group": leaf_group}],
+		"applicable_for_users": [{"user": "Administrator", "default": 1}],
+	}).insert()
+frappe.db.commit()
+print("CI counter profile:", PROFILE, warehouse, cash_account, leaf_group)
