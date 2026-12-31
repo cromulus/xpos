@@ -28,6 +28,23 @@ batch lots for the shared till login, as their tags describe them.
   before the site sent the minimums still prices by its own rule.
 - The site needs no change. Once every till runs this release it can stop
   sending `local_miles` / `local_charge` (`xpos_delivery_policy`).
+- `test_rounding_vectors` skips on a site whose rounding method is not the
+  vectors' (Banker's, GSC's) instead of failing its setUp: Mule City rounds by
+  Commercial Rounding on purpose. Test only.
+
+What mc73 to mc76 mean for Mule City (checked on an erp2 slot, mulecity-full
+`lane/xpos-mc77`):
+
+- Returns: Mule City's counter role (Mule Counter) and the owners' Manager
+  role grant `sale_return`, and "Mule City Retail", its one till profile, has
+  `allow_return`; replayed FilePro cash sales carry that profile. A till sale
+  or a replayed cash sale returns as before. A replayed charge or a desk
+  ticket has no POS Profile, so the till now refuses its return; the runbook
+  already sends those to the desk.
+- Rounding: Mule City rounds by Commercial Rounding and keeps 9 places on the
+  line rate and discount, so the cart rounds and prices as before.
+- Dock: the rows join ERPNext's rail; the Mule City home, sidebar and X POS
+  navbar entry are unchanged.
 
 ## mule-v2.10.1-mc73 (contains mc72)
 
