@@ -10,21 +10,33 @@
  * sold by the mile, unit "Mile", at the band's rate a mile; since MuleCity-qgvv
  * (Bill 2026-11-05: "lets not round deliveries, or, round to pennies. if it's
  * 1.5 miles, it's $7.50.") qty = the miles to the tenth and the charge is
- * qty x rate to the cent, never rounded to dollars. Under the local miles the
- * flat local charge, qty 1 in the item's own unit. `quoteOffline` mirrors its
+ * qty x rate to the cent, never rounded to dollars. When that comes to less than
+ * `minimum_charge` (Bill 2026-11-17: "yes. minimum of $30."), the flat minimum,
+ * qty 1 in the item's own unit; a customer's own rate a mile floors only at
+ * `per_mile_minimum` (MuleCity-8uke, w306). `quoteOffline` mirrors its
  * precedence (pricing/delivery_charge.py quote_line): no charge, then the
  * standing charge, then the customer's own rate a mile (MuleCity-ua51, Bill
  * 2026-11-05: "if there is a historical delivery price, or historical price per
  * mile, that stays. otherwise we use the default."), then the address's miles,
  * else the clerk types it. All are checked against the site's own shared cases
- * (tests/fixtures/delivery_charge_vectors.json: cases, per_mile_cases, quote_cases).
+ * (tests/fixtures/delivery_charge_vectors.json: cases, per_mile_cases, quote_cases,
+ * whose description is the line's text).
  * `cartWeight` weighs the load as ERPNext does (weight_per_unit x stock qty).
  */
 
 export interface DeliveryPolicy {
 	rate_per_mile: number;
-	local_miles: number;
-	local_charge: number;
+	/** The default charge is never below this; the site has sent it since 2026-11 (MuleCity-8uke). */
+	minimum_charge?: number;
+	/** A customer's own rate a mile is never below this (it is not raised to minimum_charge). */
+	per_mile_minimum?: number;
+	/**
+	 * Retired: the flat `local_charge` under `local_miles`. Read only for a policy
+	 * the till cached before the site sent the minimums (MuleCity-w306); today's
+	 * site still sends them for older tills, with other values.
+	 */
+	local_miles?: number;
+	local_charge?: number;
 	bands: { min_lb: number; pct: number }[];
 	/** The delivery line's item (from xpos.api.delivery.get_delivery_policy). */
 	item_code?: string;
@@ -79,7 +91,7 @@ export interface DeliveryQuote {
 	amount: number | null;
 	/**
 	 * The delivery line (MuleCity-bi3t, qgvv): by the mile, qty = the miles to the tenth in uom
-	 * MILE_UOM at `rate` a mile; a standing, free or local charge is qty 1 with
+	 * MILE_UOM at `rate` a mile; a standing, free or minimum charge is qty 1 with
 	 * uom null (the item's own unit). Older sites send none: qty 1 at amount.
 	 */
 	qty?: number;
@@ -119,7 +131,7 @@ export function cents(amount: number): number {
 
 export interface DeliveryLine {
 	qty: number;
-	/** MILE_UOM by the mile; null for the flat local charge (the item's own unit). */
+	/** MILE_UOM by the mile; null for the flat minimum (the item's own unit). */
 	uom: string | null;
 	rate: number;
 	amount: number;
@@ -135,35 +147,51 @@ export function bandOf(policy: DeliveryPolicy, weightLb: number): number {
 	return band;
 }
 
+/** `qty` miles at `rate`, or the flat `minimum` (qty 1, the item's own unit) when they come to less. */
+function lineWithMinimum(qty: number, rate: number, minimum: number): DeliveryLine {
+	const amount = cents(qty * rate);
+	if (amount < minimum) return { qty: 1, uom: null, rate: minimum, amount: minimum, per_mile: false };
+	return { qty, uom: MILE_UOM, rate, amount, per_mile: true };
+}
+
 /** The delivery line for a load of `weightLb` driven `miles` one way (the site's delivery_line). */
 export function deliveryLine(policy: DeliveryPolicy, miles: number, weightLb: number): DeliveryLine {
 	const pct = policy.bands[bandOf(policy, weightLb) - 1].pct;
 	const qty = billedMiles(miles);
 	const rate = cents((policy.rate_per_mile * pct) / 100);
-	const amount = cents(qty * rate);
-	if (miles < policy.local_miles || amount < policy.local_charge) {
+	// A policy cached before the minimum: its own rule, the flat local charge under its local miles.
+	if (policy.minimum_charge == null && policy.local_charge != null && miles < (policy.local_miles ?? 0))
 		return { qty: 1, uom: null, rate: policy.local_charge, amount: policy.local_charge, per_mile: false };
-	}
-	return { qty, uom: MILE_UOM, rate, amount, per_mile: true };
+	return lineWithMinimum(qty, rate, policy.minimum_charge ?? policy.local_charge ?? 0);
 }
 
 /**
  * The line for a customer's own rate a mile (the site's per_mile_line, MuleCity-ua51):
- * the miles at that rate whatever the load weighs, never below the local charge.
+ * the miles at that rate whatever the load weighs, never below `per_mile_minimum`
+ * and never raised to the default's `minimum_charge`.
  */
 export function perMileLine(policy: DeliveryPolicy, miles: number, ratePerMile: number): DeliveryLine {
 	const qty = billedMiles(miles);
 	const rate = cents(Number(ratePerMile));
-	const amount = cents(qty * rate);
-	if (amount < policy.local_charge) {
-		return { qty: 1, uom: null, rate: policy.local_charge, amount: policy.local_charge, per_mile: false };
-	}
-	return { qty, uom: MILE_UOM, rate, amount, per_mile: true };
+	return lineWithMinimum(qty, rate, policy.per_mile_minimum ?? policy.local_charge ?? 0);
 }
 
 /** Dollar delivery charge for a load of `weightLb` driven `miles` one way. */
 export function deliveryCharge(policy: DeliveryPolicy, miles: number, weightLb: number): number {
 	return deliveryLine(policy, miles, weightLb).amount;
+}
+
+/** $30, $5, $12.50: whole dollars without cents, as the site words a minimum. */
+function dollars(amount: number): string {
+	const digits = Number.isInteger(amount) ? 0 : 2;
+	return `$${amount.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+/** Whole pounds, a half to the even pound, as the site's Python format rounds them (1,612.5 -> 1,612). */
+function wholePounds(weightLb: number): string {
+	const down = Math.floor(weightLb);
+	const up = weightLb - down > 0.5 || (weightLb - down === 0.5 && down % 2 === 1);
+	return (down + (up ? 1 : 0)).toLocaleString("en-US");
 }
 
 /** The site's quote, worked out at the till from cached details (same precedence and wording). */
@@ -189,12 +217,11 @@ export function quoteOffline(
 			rate: line.rate,
 			source: "per_mile",
 			rule: "Customer's rate a mile",
-			description: line.uom ? `${miles} mi at $${line.rate.toFixed(2)} a mile (customer's rate)` : `${miles} mi, local delivery (customer's rate a mile)`,
+			description: line.uom ? `${miles} mi at $${line.rate.toFixed(2)} a mile (customer's rate)` : `${miles} mi, ${dollars(line.rate)} minimum (customer's rate a mile)`,
 		};
 	}
 	if (miles && miles > 0) {
 		const band = bandOf(policy, weightLb);
-		const pounds = Math.round(weightLb).toLocaleString("en-US");
 		const line = deliveryLine(policy, miles, weightLb);
 		return {
 			...base,
@@ -205,7 +232,7 @@ export function quoteOffline(
 			source: "miles",
 			rule: "Miles from HQ",
 			band,
-			description: `${miles} mi, band ${band} (${pounds} lb)`,
+			description: line.uom ? `${miles} mi, band ${band} (${wholePounds(weightLb)} lb)` : `${miles} mi, ${dollars(line.rate)} minimum`,
 		};
 	}
 	return { ...base, amount: null, rate: null, source: "none", description: "No miles for this address; type the delivery charge" };

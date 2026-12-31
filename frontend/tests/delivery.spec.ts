@@ -152,13 +152,21 @@ describe("the till prices delivery exactly as the site does (shared vectors)", (
 		expect(quoteOffline(policy, null, { ...farm, miles: 57.1 }, 2000)).toMatchObject({ qty: 57.1, rate: 3.75, amount: 214.13 });
 		const own = { standing_charge: 0, no_charge: false, rate_per_mile: 5, addresses: [] };
 		expect(quoteOffline(policy, own, { ...farm, miles: 1.5 }, 4000)).toMatchObject({ qty: 1.5, uom: "Mile", rate: 5, amount: 7.5 });
-		// Under the local miles: the flat local charge, qty 1 in the item's own unit.
-		expect(quoteOffline(policy, null, { ...farm, miles: 3.2 }, 4000)).toMatchObject({ qty: 1, uom: null, rate: 5, amount: 5 });
+		// The miles come to less than the minimum: the flat $30, qty 1 in the item's own unit (MuleCity-8uke).
+		expect(quoteOffline(policy, null, { ...farm, miles: 3.2 }, 4000)).toMatchObject({ qty: 1, uom: null, rate: 30, amount: 30 });
 	});
 
 	it("words the line as the site does: miles, band and pounds", () => {
 		expect(quoteOffline(policy, null, { ...farm }, 2500).description).toBe("42 mi, band 3 (2,500 lb)");
 		expect(quoteOffline(policy, null, { ...farm, miles: 42.3 }, 999.99).description).toBe("42.3 mi, band 1 (1,000 lb)");
+		// Half a pound rounds to the even pound, as the site's Python format does.
+		expect(quoteOffline(policy, null, { ...farm }, 1612.5).description).toBe("42 mi, band 2 (1,612 lb)");
+		expect(quoteOffline(policy, null, { ...farm }, 1613.5).description).toBe("42 mi, band 2 (1,614 lb)");
+	});
+
+	it("a short trip says it is the minimum, not a weight band (Bill 2026-11-17, Southern Woods 2.7 mi; MuleCity-pfcz, 8uke)", () => {
+		expect(quoteOffline(policy, null, { ...farm, miles: 2.7 }, 1692)).toMatchObject({ qty: 1, uom: null, amount: 30, description: "2.7 mi, $30 minimum" });
+		expect(quoteOffline({ ...policy, minimum_charge: 32.5 }, null, { ...farm, miles: 2.7 }, 1692).description).toBe("2.7 mi, $32.50 minimum");
 	});
 
 	it("keeps the site's precedence: free exception, then standing charge, then miles, else typed", () => {
@@ -175,10 +183,32 @@ describe("the till prices delivery exactly as the site does (shared vectors)", (
 
 	// Bill 2026-11-05 (MuleCity-ua51): "if there is a historical delivery price, or historical
 	// price per mile, that stays. otherwise we use the default." The site's quote_line cases.
-	it.each(vectors.quote_cases)("which price applies: $case", ({ customer, miles, weight_lb, source, qty, uom, rate, amount, band }) => {
+	it.each(vectors.quote_cases)("which price applies: $case", ({ customer, miles, weight_lb, source, qty, uom, rate, amount, band, description }) => {
 		const details = customer ? { ...customer, addresses: [] } : null;
 		const quote = quoteOffline(vectors.policy, details, { ...farm, miles }, weight_lb);
-		expect(quote).toMatchObject({ source, qty, uom, rate, amount, band });
+		expect(quote).toMatchObject({ source, qty, uom, rate, amount, band, description });
+	});
+
+	// Today's site sends the new keys and, for older tills, the retired ones (local_miles 0,
+	// local_charge 30). The new keys must win, or a customer's own $5 a mile is floored at $30.
+	it.each([...vectors.quote_cases])("the retired keys the site still sends change nothing (MuleCity-w306): $case",
+		({ customer, miles, weight_lb, qty, uom, rate, amount, description }) => {
+			const served = { ...vectors.policy, local_miles: 0, local_charge: vectors.policy.minimum_charge };
+			const details = customer ? { ...customer, addresses: [] } : null;
+			expect(quoteOffline(served, details, { ...farm, miles }, weight_lb)).toMatchObject({ qty, uom, rate, amount, description });
+		});
+
+	it("a policy cached before the $30 minimum still prices by its own rule, never at no charge or NaN (MuleCity-w306)", () => {
+		const { minimum_charge: _m, per_mile_minimum: _p, ...shared } = vectors.policy;
+		const old = { ...shared, local_miles: 5, local_charge: 5 };
+		const own = { standing_charge: 0, no_charge: false, rate_per_mile: 5, addresses: [] };
+		// Under its local miles: its flat local charge, whatever the load.
+		expect(quoteOffline(old, null, { ...farm, miles: 4.9 }, 4000)).toMatchObject({ qty: 1, uom: null, rate: 5, amount: 5, description: "4.9 mi, $5 minimum" });
+		expect(quoteOffline(old, null, { ...farm, miles: 42 }, 1600)).toMatchObject({ qty: 42, uom: "Mile", rate: 2.5, amount: 105 });
+		expect(quoteOffline(old, own, { ...farm, miles: 0.8 }, 4000)).toMatchObject({ qty: 1, amount: 5 });
+		expect(quoteOffline(old, own, { ...farm, miles: 4 }, 4000)).toMatchObject({ qty: 4, uom: "Mile", amount: 20 });
+		// A policy with neither (a hand-made or partial cache): by the mile, no floor.
+		expect(quoteOffline(shared, null, { ...farm, miles: 2 }, 4000)).toMatchObject({ qty: 2, uom: "Mile", rate: 5, amount: 10 });
 	});
 
 	it("words a customer's rate a mile as the site does", () => {

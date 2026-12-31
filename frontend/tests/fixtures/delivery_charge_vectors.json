@@ -1,9 +1,9 @@
 {
- "about": "Shared delivery-charge cases (MuleCity-l3p3, bi3t): pricing/delivery_charge.py (delivery_line) and the XPOS fork must give each case's qty, uom, rate and amount for this policy (the line is sold by the mile: the miles to the tenth, the amount to the cent, never rounded to dollars (Bill 2026-11-05, MuleCity-qgvv: \"if it's 1.5 miles, it's $7.50\"); uom null = the item's own unit, the flat local charge). seed_amount is the earlier rounded charge scripts/delivery_rates.py priced the 2026-09 standing-charge seed with. per_mile_cases: a customer's own historical rate a mile (MuleCity-ua51, pricing/delivery_charge.py per_mile_line): the miles x that rate whatever the weight, never below the local charge. quote_cases: which price applies (quote_line, and the till's quoteOffline): no delivery charge, then the customer's flat delivery price, then their rate a mile, then the default by the mile, else none (the clerk types it).",
+ "about": "Shared delivery-charge cases (MuleCity-l3p3, bi3t, 8uke): pricing/delivery_charge.py (delivery_line) and the XPOS fork must give each case's qty, uom, rate and amount for this policy (the line is sold by the mile: the miles to the tenth, the amount to the cent, never rounded to dollars (Bill 2026-11-05, MuleCity-qgvv: \"if it's 1.5 miles, it's $7.50\"); never below minimum_charge, $30 (Bill 2026-11-17, MuleCity-8uke: \"yes. minimum of $30.\"), which is then a flat line, uom null = the item's own unit, qty 1). seed_amount is the earlier rounded charge scripts/delivery_rates.py priced the 2026-09 standing-charge seed with (its own frozen $5-under-5-miles local rule). per_mile_cases: a customer's own historical rate a mile (MuleCity-ua51, pricing/delivery_charge.py per_mile_line): the miles x that rate whatever the weight, never below per_mile_minimum ($5) and never raised to the $30 minimum. quote_cases: which price applies (quote_line, and the till's quoteOffline): no delivery charge, then the customer's flat delivery price (as it is, even under $30), then their rate a mile, then the default by the mile with the $30 minimum, else none (the clerk types it). Each quote case's description is the delivery line's text (pricing/delivery_charge.py quote_words, MuleCity-8uke): a flat line priced from miles says it is the minimum (\"2.7 mi, $30 minimum\"; a customer's own rate a mile under its floor \"... $5 minimum (customer's rate a mile)\").",
  "policy": {
   "rate_per_mile": 5.0,
-  "local_miles": 5.0,
-  "local_charge": 5.0,
+  "minimum_charge": 30.0,
+  "per_mile_minimum": 5.0,
   "bands": [
    {
     "min_lb": 0.0,
@@ -25,47 +25,47 @@
  },
  "cases": [
   {
-   "case": "Benson, local: under local_miles is the flat local charge",
+   "case": "Benson 3.2 mi, full load: 3.2 x $5 = $16 is under the minimum, so the flat $30 (was the $5 local charge)",
    "miles": 3.2,
    "weight_lb": 4500,
    "band": 4,
    "qty": 1,
    "uom": null,
-   "rate": 5.0,
-   "amount": 5.0,
+   "rate": 30.0,
+   "amount": 30.0,
    "seed_amount": 5.0
   },
   {
-   "case": "HQ itself (0 mi), band 1: the flat local charge",
+   "case": "HQ itself (0 mi), band 1: the flat $30 minimum",
    "miles": 0,
    "weight_lb": 0,
    "band": 1,
    "qty": 1,
    "uom": null,
-   "rate": 5.0,
-   "amount": 5.0,
+   "rate": 30.0,
+   "amount": 30.0,
    "seed_amount": 5.0
   },
   {
-   "case": "just under local_miles",
+   "case": "4.99 mi band 2: 5 x $2.50 = $12.50, the flat $30 minimum",
    "miles": 4.99,
    "weight_lb": 1200,
    "band": 2,
    "qty": 1,
    "uom": null,
-   "rate": 5.0,
-   "amount": 5.0,
+   "rate": 30.0,
+   "amount": 30.0,
    "seed_amount": 5.0
   },
   {
-   "case": "exactly local_miles is no longer local (strict <)",
+   "case": "5 mi full load: 5 x $5 = $25, the flat $30 minimum",
    "miles": 5,
    "weight_lb": 4000,
    "band": 4,
-   "qty": 5.0,
-   "uom": "Mile",
-   "rate": 5.0,
-   "amount": 25.0,
+   "qty": 1,
+   "uom": null,
+   "rate": 30.0,
+   "amount": 30.0,
    "seed_amount": 25.0
   },
   {
@@ -168,25 +168,25 @@
    "seed_amount": 65.0
   },
   {
-   "case": "10 mi band 1: 10 x $1.25 = $12.50 (the seed rounded to $15)",
+   "case": "10 mi band 1: 10 x $1.25 = $12.50 is the flat $30 minimum (the seed rounded to $15)",
    "miles": 10,
    "weight_lb": 500,
    "band": 1,
-   "qty": 10.0,
-   "uom": "Mile",
-   "rate": 1.25,
-   "amount": 12.5,
+   "qty": 1,
+   "uom": null,
+   "rate": 30.0,
+   "amount": 30.0,
    "seed_amount": 15.0
   },
   {
-   "case": "5.1 mi band 1: 5.1 x $1.25 = $6.38 to the cent (the seed rounded to $5)",
+   "case": "5.1 mi band 1: 5.1 x $1.25 = $6.38 is the flat $30 minimum (the seed rounded to $5)",
    "miles": 5.1,
    "weight_lb": 100,
    "band": 1,
-   "qty": 5.1,
-   "uom": "Mile",
-   "rate": 1.25,
-   "amount": 6.38,
+   "qty": 1,
+   "uom": null,
+   "rate": 30.0,
+   "amount": 30.0,
    "seed_amount": 5.0
   },
   {
@@ -243,14 +243,14 @@
    "amount": 214.13
   },
   {
-   "case": "6 mi, band 1: 6 x $1.25 = $7.50, above the local charge",
+   "case": "6 mi, band 1: 6 x $1.25 = $7.50, the flat $30 minimum",
    "miles": 6,
    "weight_lb": 10,
    "band": 1,
-   "qty": 6.0,
-   "uom": "Mile",
-   "rate": 1.25,
-   "amount": 7.5
+   "qty": 1,
+   "uom": null,
+   "rate": 30.0,
+   "amount": 30.0
   },
   {
    "case": "Bill 2026-11-05: 12.37 mi (typed to the hundredth) bills 12.4 miles: 12.4 x $5 = $62",
@@ -273,7 +273,7 @@
    "amount": 45.5
   },
   {
-   "case": "E W Ellis, Clayton 25.1 mi, a light load: 25.1 x $1.25 = $31.38 (was 25 x $1.25 = $31.25)",
+   "case": "E W Ellis, Clayton 25.1 mi, a light load: 25.1 x $1.25 = $31.38, above the minimum (was 25 x $1.25 = $31.25)",
    "miles": 25.1,
    "weight_lb": 300,
    "band": 1,
@@ -281,6 +281,76 @@
    "uom": "Mile",
    "rate": 1.25,
    "amount": 31.38
+  },
+  {
+   "case": "5.9 mi full load: 5.9 x $5 = $29.50, just under: the flat $30 minimum",
+   "miles": 5.9,
+   "weight_lb": 4000,
+   "band": 4,
+   "qty": 1,
+   "uom": null,
+   "rate": 30.0,
+   "amount": 30.0
+  },
+  {
+   "case": "6 mi full load: 6 x $5 = $30 exactly is by the mile (strict <)",
+   "miles": 6,
+   "weight_lb": 4000,
+   "band": 4,
+   "qty": 6.0,
+   "uom": "Mile",
+   "rate": 5.0,
+   "amount": 30.0
+  },
+  {
+   "case": "11.9 mi band 2: 11.9 x $2.50 = $29.75, the flat $30 minimum",
+   "miles": 11.9,
+   "weight_lb": 1500,
+   "band": 2,
+   "qty": 1,
+   "uom": null,
+   "rate": 30.0,
+   "amount": 30.0
+  },
+  {
+   "case": "12 mi band 2: 12 x $2.50 = $30 exactly is by the mile",
+   "miles": 12,
+   "weight_lb": 1500,
+   "band": 2,
+   "qty": 12.0,
+   "uom": "Mile",
+   "rate": 2.5,
+   "amount": 30.0
+  },
+  {
+   "case": "23.9 mi band 1: 23.9 x $1.25 = $29.88, the flat $30 minimum",
+   "miles": 23.9,
+   "weight_lb": 500,
+   "band": 1,
+   "qty": 1,
+   "uom": null,
+   "rate": 30.0,
+   "amount": 30.0
+  },
+  {
+   "case": "24 mi band 1: 24 x $1.25 = $30 exactly is by the mile",
+   "miles": 24,
+   "weight_lb": 500,
+   "band": 1,
+   "qty": 24.0,
+   "uom": "Mile",
+   "rate": 1.25,
+   "amount": 30.0
+  },
+  {
+   "case": "11 mi band 3: 11 x $3.75 = $41.25, above the minimum",
+   "miles": 11,
+   "weight_lb": 2500,
+   "band": 3,
+   "qty": 11.0,
+   "uom": "Mile",
+   "rate": 3.75,
+   "amount": 41.25
   }
  ],
  "per_mile_cases": [
@@ -294,7 +364,7 @@
    "amount": 146.4
   },
   {
-   "case": "the rate ignores the load's weight band ($7 a mile, 3.2 x $7 = $22.40)",
+   "case": "the rate ignores the load's weight band and the $30 minimum ($7 a mile, 3.2 x $7 = $22.40)",
    "miles": 3.2,
    "rate_per_mile": 7.0,
    "qty": 3.2,
@@ -303,7 +373,7 @@
    "amount": 22.4
   },
   {
-   "case": "1.9 x $3 = $5.70 is above the local charge: by the mile",
+   "case": "1.9 x $3 = $5.70 is above the $5 per-mile floor: by the mile",
    "miles": 1.9,
    "rate_per_mile": 3.0,
    "qty": 1.9,
@@ -312,7 +382,7 @@
    "amount": 5.7
   },
   {
-   "case": "zero miles is the flat local charge",
+   "case": "almost no miles is the flat $5 per-mile floor (0.4 x $5 = $2)",
    "miles": 0.4,
    "rate_per_mile": 5.0,
    "qty": 1,
@@ -321,7 +391,7 @@
    "amount": 5.0
   },
   {
-   "case": "exactly the local charge is by the mile",
+   "case": "exactly the $5 per-mile floor is by the mile",
    "miles": 2.0,
    "rate_per_mile": 2.5,
    "qty": 2.0,
@@ -348,13 +418,22 @@
    "amount": 7.5
   },
   {
-   "case": "under the local charge is the flat local charge (1.2 x $3 = $3.60)",
+   "case": "under the $5 per-mile floor is that flat $5 (1.2 x $3 = $3.60)",
    "miles": 1.2,
    "rate_per_mile": 3.0,
    "qty": 1,
    "uom": null,
    "rate": 5.0,
    "amount": 5.0
+  },
+  {
+   "case": "Bill 2026-11-17: a customer's own $5 a mile is NOT raised to the $30 minimum (4 mi x $5 = $20)",
+   "miles": 4,
+   "rate_per_mile": 5.0,
+   "qty": 4.0,
+   "uom": "Mile",
+   "rate": 5.0,
+   "amount": 20.0
   }
  ],
  "quote_cases": [
@@ -372,7 +451,8 @@
    "uom": null,
    "rate": 0.0,
    "amount": 0.0,
-   "band": null
+   "band": null,
+   "description": "No delivery charge (standing exception)"
   },
   {
    "case": "a flat historical price stays (Saving Grace $150, not the $244 default)",
@@ -388,7 +468,8 @@
    "uom": null,
    "rate": 150.0,
    "amount": 150.0,
-   "band": null
+   "band": null,
+   "description": "Standing rate"
   },
   {
    "case": "a flat price wins over a rate a mile",
@@ -404,7 +485,8 @@
    "uom": null,
    "rate": 150.0,
    "amount": 150.0,
-   "band": null
+   "band": null,
+   "description": "Standing rate"
   },
   {
    "case": "a flat price needs no miles",
@@ -420,7 +502,8 @@
    "uom": null,
    "rate": 63.0,
    "amount": 63.0,
-   "band": null
+   "band": null,
+   "description": "Standing rate"
   },
   {
    "case": "a historical rate a mile stays, whatever the load",
@@ -436,7 +519,8 @@
    "uom": "Mile",
    "rate": 3.0,
    "amount": 146.4,
-   "band": null
+   "band": null,
+   "description": "48.8 mi at $3.00 a mile (customer's rate)"
   },
   {
    "case": "a rate a mile needs the address's miles",
@@ -452,7 +536,8 @@
    "uom": null,
    "rate": null,
    "amount": null,
-   "band": null
+   "band": null,
+   "description": "No miles for this address; type the delivery charge"
   },
   {
    "case": "no history: the default by the mile (48.8 mi full load = 48.8 x $5 = $244)",
@@ -468,7 +553,8 @@
    "uom": "Mile",
    "rate": 5.0,
    "amount": 244.0,
-   "band": 4
+   "band": 4,
+   "description": "48.8 mi, band 4 (4,000 lb)"
   },
   {
    "case": "no customer row (a new customer): the default",
@@ -480,7 +566,8 @@
    "uom": "Mile",
    "rate": 2.5,
    "amount": 52.25,
-   "band": 2
+   "band": 2,
+   "description": "20.9 mi, band 2 (1,500 lb)"
   },
   {
    "case": "no history and no miles: the clerk types it",
@@ -496,7 +583,76 @@
    "uom": null,
    "rate": null,
    "amount": null,
-   "band": null
+   "band": null,
+   "description": "No miles for this address; type the delivery charge"
+  },
+  {
+   "case": "a flat historical price under $30 stays (Turkey Creek $15, not the $30 minimum)",
+   "customer": {
+    "no_charge": false,
+    "standing_charge": 15,
+    "rate_per_mile": 0
+   },
+   "miles": 4.1,
+   "weight_lb": 4000,
+   "source": "standing",
+   "qty": 1,
+   "uom": null,
+   "rate": 15.0,
+   "amount": 15.0,
+   "band": null,
+   "description": "Standing rate"
+  },
+  {
+   "case": "a historical rate a mile under $30 stays (4 mi x $5 = $20, not the $30 minimum)",
+   "customer": {
+    "no_charge": false,
+    "standing_charge": 0,
+    "rate_per_mile": 5
+   },
+   "miles": 4,
+   "weight_lb": 4000,
+   "source": "per_mile",
+   "qty": 4.0,
+   "uom": "Mile",
+   "rate": 5.0,
+   "amount": 20.0,
+   "band": null,
+   "description": "4 mi at $5.00 a mile (customer's rate)"
+  },
+  {
+   "case": "no history, a short trip: the default's flat $30 minimum (2.7 mi full load = $13.50)",
+   "customer": {
+    "no_charge": false,
+    "standing_charge": 0,
+    "rate_per_mile": 0
+   },
+   "miles": 2.7,
+   "weight_lb": 4000,
+   "source": "miles",
+   "qty": 1,
+   "uom": null,
+   "rate": 30.0,
+   "amount": 30.0,
+   "band": 4,
+   "description": "2.7 mi, $30 minimum"
+  },
+  {
+   "case": "a customer's own rate a mile under its $5 floor: the flat $5 minimum, not $30 (0.8 mi x $5 = $4)",
+   "customer": {
+    "no_charge": false,
+    "standing_charge": 0,
+    "rate_per_mile": 5
+   },
+   "miles": 0.8,
+   "weight_lb": 4000,
+   "source": "per_mile",
+   "qty": 1,
+   "uom": null,
+   "rate": 5.0,
+   "amount": 5.0,
+   "band": null,
+   "description": "0.8 mi, $5 minimum (customer's rate a mile)"
   }
  ]
 }
