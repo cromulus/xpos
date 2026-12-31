@@ -614,6 +614,84 @@ class TestGetInvoiceDetails(unittest.TestCase):
 		self.assertIn("payments", result)
 
 
+class TestGetInvoiceDetailsStockFlags(unittest.TestCase):
+	"""A parked sale reopens with each line's stock kind (MuleCity-b1xl).
+
+	Bill 2026-11-17: a draft with a Delivery Charge (not a stock item) and a
+	custom mix (made to order) was reopened and Pay refused it: "Only 0 ... of
+	Delivery Charge available". The lines came back without ``is_stock_item`` /
+	``is_made_to_order``, so the till's stock check counted them as stock.
+	"""
+
+	def _draft(self):
+		import frappe
+
+		row = lambda code: frappe._dict(  # noqa: E731
+			item_code=code, item_name=code, qty=1, rate=5, price_list_rate=5, amount=5, uom="Nos",
+			conversion_factor=1, warehouse="Stores", discount_percentage=0, discount_amount=0, description=code,
+		)
+		doc = MagicMock()
+		doc.items = [row("FEED"), row("DELIVERY"), row("MIX")]
+		doc.payments, doc.taxes, doc.sales_team = [], [], []
+		doc.pos_profile = "Till"
+		doc.get.side_effect = lambda key, default=None: {"pos_profile": "Till"}.get(key, default)
+		return doc
+
+	@patch("xpos.api.invoices.made_to_order_items", return_value={"MIX"})
+	@patch("xpos.api.invoices.get_pos_invoice")
+	@patch("xpos.api.invoices.frappe")
+	def test_lines_carry_stock_item_and_made_to_order(self, mock_frappe, get_pos_invoice, made_to_order):
+		get_pos_invoice.return_value = self._draft()
+		mock_frappe.get_all.return_value = ["FEED", "MIX"]
+
+		result = invoices.get_invoice_details("SINV-1", doctype="Sales Invoice")
+
+		flags = {row["item_code"]: (row["is_stock_item"], row["is_made_to_order"]) for row in result["items"]}
+		self.assertEqual(flags, {"FEED": (1, 0), "DELIVERY": (0, 0), "MIX": (1, 1)})
+		made_to_order.assert_called_once_with("Till")
+		filters = mock_frappe.get_all.call_args.kwargs["filters"]
+		self.assertEqual(filters["is_stock_item"], 1)
+		self.assertEqual(sorted(filters["name"][1]), ["DELIVERY", "FEED", "MIX"])
+
+	@patch("xpos.api.invoices.made_to_order_items", return_value=set())
+	@patch("xpos.api.invoices.get_pos_invoice")
+	@patch("xpos.api.invoices.frappe")
+	def test_the_draft_names_the_sites_delivery_item(self, mock_frappe, get_pos_invoice, made_to_order):
+		"""The till tells a delivery whose line was removed from one that still has it (MuleCity-1qz5)."""
+		get_pos_invoice.return_value = self._draft()
+		mock_frappe.get_all.return_value = []
+		for code in ("DELIVERY", None):
+			with self.subTest(code=code), patch("xpos.api.invoices.delivery_item_code", return_value=code):
+				result = invoices.get_invoice_details("SINV-1", doctype="Sales Invoice")
+				self.assertEqual(result["delivery_item_code"], code)
+
+	@patch("xpos.api.invoices.get_stock_qty", return_value=4.0)
+	@patch("xpos.api.invoices.made_to_order_items", return_value={"MIX"})
+	@patch("xpos.api.invoices.site_hooks")
+	@patch("xpos.api.invoices.selling_price", return_value=0)
+	@patch("xpos.api.invoices.get_pos_invoice")
+	@patch("xpos.api.invoices.frappe")
+	def test_a_repeated_sale_carries_them_too(
+		self, mock_frappe, get_pos_invoice, selling_price, site_hooks, made_to_order, get_stock_qty
+	):
+		"""Repeat put a delivery charge and a mix in the cart as stock, and Pay refused them (MuleCity-2x8r.13)."""
+		from frappe import _dict
+
+		get_pos_invoice.return_value = self._draft()
+		mock_frappe.get_all.return_value = ["FEED", "MIX"]
+		mock_frappe.db.get_value.return_value = _dict(selling_price_list="Retail", warehouse="Stores")
+		site_hooks.repeat_lines.return_value = None
+
+		rows = invoices.get_invoice_for_repeat("SINV-1", pos_profile="Till")["items"]
+
+		flags = {row["item_code"]: (row["is_stock_item"], row["is_made_to_order"]) for row in rows}
+		self.assertEqual(flags, {"FEED": (1, 0), "DELIVERY": (0, 0), "MIX": (1, 1)})
+		made_to_order.assert_called_once_with("Till")
+		# The mix's made bags, so the till orders only what the mill still has to make.
+		self.assertEqual([row.get("actual_qty") for row in rows], [None, None, 4.0])
+		get_stock_qty.assert_called_once_with("MIX", "Stores")
+
+
 class TestInvoicePaymentProcessing(unittest.TestCase):
 	"""Tests for payment processing in invoices."""
 

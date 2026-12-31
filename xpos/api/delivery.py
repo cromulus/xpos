@@ -10,9 +10,11 @@ Why
 
 What (site hooks, all optional; with none, XPOS offers no quoted delivery)
     * ``xpos_delivery_policy()`` -> dict: the pricing inputs the till caches to
-      price offline (``rate_per_mile``, ``local_miles``,
-      ``local_charge``, ``bands: [{min_lb, pct}]``) and ``item_code``, the
-      delivery line's item.
+      price offline (``rate_per_mile``, ``minimum_charge``: the default charge is
+      never below it, ``per_mile_minimum``: nor a customer's own rate a mile below
+      this, ``bands: [{min_lb, pct}]``) and ``item_code``, the delivery line's
+      item. Tills before 2027 read ``local_miles`` / ``local_charge`` instead
+      (MuleCity-w306); this one only from a policy cached without the minimums.
     * ``xpos_delivery_quote(customer, address, weight_lb)`` -> ``{amount (None
       when the clerk must type it), source (exception|standing|per_mile|miles|none), rule,
       miles, miles_source, band, description}``.
@@ -109,7 +111,8 @@ def walk_in_customers() -> list[str]:
 	return sorted(name for name in names if name)
 
 
-def _delivery_item_code() -> str | None:
+def delivery_item_code() -> str | None:
+	"""The site's delivery line Item, or None when the site quotes no delivery."""
 	policy_of = _last_hook(POLICY_HOOK)
 	return (policy_of() or {}).get("item_code") if policy_of else None
 
@@ -125,7 +128,7 @@ def refuse_walk_in_delivery(data: dict) -> None:
 	"""
 	if cint(data.get("is_return")):
 		return
-	delivery_item = _delivery_item_code()
+	delivery_item = delivery_item_code()
 	facts = [
 		data.get("shipping_address_name"),
 		data.get("xpos_new_shipping_address"),

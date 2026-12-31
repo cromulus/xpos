@@ -152,13 +152,21 @@ describe("the till prices delivery exactly as the site does (shared vectors)", (
 		expect(quoteOffline(policy, null, { ...farm, miles: 57.1 }, 2000)).toMatchObject({ qty: 57.1, rate: 3.75, amount: 214.13 });
 		const own = { standing_charge: 0, no_charge: false, rate_per_mile: 5, addresses: [] };
 		expect(quoteOffline(policy, own, { ...farm, miles: 1.5 }, 4000)).toMatchObject({ qty: 1.5, uom: "Mile", rate: 5, amount: 7.5 });
-		// Under the local miles: the flat local charge, qty 1 in the item's own unit.
-		expect(quoteOffline(policy, null, { ...farm, miles: 3.2 }, 4000)).toMatchObject({ qty: 1, uom: null, rate: 5, amount: 5 });
+		// The miles come to less than the minimum: the flat $30, qty 1 in the item's own unit (MuleCity-8uke).
+		expect(quoteOffline(policy, null, { ...farm, miles: 3.2 }, 4000)).toMatchObject({ qty: 1, uom: null, rate: 30, amount: 30 });
 	});
 
 	it("words the line as the site does: miles, band and pounds", () => {
 		expect(quoteOffline(policy, null, { ...farm }, 2500).description).toBe("42 mi, band 3 (2,500 lb)");
 		expect(quoteOffline(policy, null, { ...farm, miles: 42.3 }, 999.99).description).toBe("42.3 mi, band 1 (1,000 lb)");
+		// Half a pound rounds to the even pound, as the site's Python format does.
+		expect(quoteOffline(policy, null, { ...farm }, 1612.5).description).toBe("42 mi, band 2 (1,612 lb)");
+		expect(quoteOffline(policy, null, { ...farm }, 1613.5).description).toBe("42 mi, band 2 (1,614 lb)");
+	});
+
+	it("a short trip says it is the minimum, not a weight band (Bill 2026-11-17, Southern Woods 2.7 mi; MuleCity-pfcz, 8uke)", () => {
+		expect(quoteOffline(policy, null, { ...farm, miles: 2.7 }, 1692)).toMatchObject({ qty: 1, uom: null, amount: 30, description: "2.7 mi, $30 minimum" });
+		expect(quoteOffline({ ...policy, minimum_charge: 32.5 }, null, { ...farm, miles: 2.7 }, 1692).description).toBe("2.7 mi, $32.50 minimum");
 	});
 
 	it("keeps the site's precedence: free exception, then standing charge, then miles, else typed", () => {
@@ -175,10 +183,32 @@ describe("the till prices delivery exactly as the site does (shared vectors)", (
 
 	// Bill 2026-11-05 (MuleCity-ua51): "if there is a historical delivery price, or historical
 	// price per mile, that stays. otherwise we use the default." The site's quote_line cases.
-	it.each(vectors.quote_cases)("which price applies: $case", ({ customer, miles, weight_lb, source, qty, uom, rate, amount, band }) => {
+	it.each(vectors.quote_cases)("which price applies: $case", ({ customer, miles, weight_lb, source, qty, uom, rate, amount, band, description }) => {
 		const details = customer ? { ...customer, addresses: [] } : null;
 		const quote = quoteOffline(vectors.policy, details, { ...farm, miles }, weight_lb);
-		expect(quote).toMatchObject({ source, qty, uom, rate, amount, band });
+		expect(quote).toMatchObject({ source, qty, uom, rate, amount, band, description });
+	});
+
+	// Today's site sends the new keys and, for older tills, the retired ones (local_miles 0,
+	// local_charge 30). The new keys must win, or a customer's own $5 a mile is floored at $30.
+	it.each([...vectors.quote_cases])("the retired keys the site still sends change nothing (MuleCity-w306): $case",
+		({ customer, miles, weight_lb, qty, uom, rate, amount, description }) => {
+			const served = { ...vectors.policy, local_miles: 0, local_charge: vectors.policy.minimum_charge };
+			const details = customer ? { ...customer, addresses: [] } : null;
+			expect(quoteOffline(served, details, { ...farm, miles }, weight_lb)).toMatchObject({ qty, uom, rate, amount, description });
+		});
+
+	it("a policy cached before the $30 minimum still prices by its own rule, never at no charge or NaN (MuleCity-w306)", () => {
+		const { minimum_charge: _m, per_mile_minimum: _p, ...shared } = vectors.policy;
+		const old = { ...shared, local_miles: 5, local_charge: 5 };
+		const own = { standing_charge: 0, no_charge: false, rate_per_mile: 5, addresses: [] };
+		// Under its local miles: its flat local charge, whatever the load.
+		expect(quoteOffline(old, null, { ...farm, miles: 4.9 }, 4000)).toMatchObject({ qty: 1, uom: null, rate: 5, amount: 5, description: "4.9 mi, $5 minimum" });
+		expect(quoteOffline(old, null, { ...farm, miles: 42 }, 1600)).toMatchObject({ qty: 42, uom: "Mile", rate: 2.5, amount: 105 });
+		expect(quoteOffline(old, own, { ...farm, miles: 0.8 }, 4000)).toMatchObject({ qty: 1, amount: 5 });
+		expect(quoteOffline(old, own, { ...farm, miles: 4 }, 4000)).toMatchObject({ qty: 4, uom: "Mile", amount: 20 });
+		// A policy with neither (a hand-made or partial cache): by the mile, no floor.
+		expect(quoteOffline(shared, null, { ...farm, miles: 2 }, 4000)).toMatchObject({ qty: 2, uom: "Mile", rate: 5, amount: 10 });
 	});
 
 	it("words a customer's rate a mile as the site does", () => {
@@ -581,6 +611,109 @@ describe("a parked delivery sale", () => {
 		const sale = cart.getInvoiceData("Till", "SHIFT-1");
 		expect(sale.shipping_address_name).toBe("ADDR-FARM");
 		expect(sale.items[0]).toMatchObject({ item_code: "MC-ITEM-DEL", rate: 105, description: "42 mi, band 2 (1,600 lb)" });
+	});
+
+	/** A delivery of feed to the farm, parked with its day and miles, as the site answers it. */
+	function parkedDelivery(overrides: Record<string, unknown> = {}) {
+		const line = (item_code: string, qty: number, rate: number, uom: string, is_stock_item: number) => ({ item_code, item_name: item_code, qty, rate,
+			price_list_rate: rate, amount: qty * rate, uom, discount_percentage: 0, discount_amount: 0, description: item_code, is_stock_item, is_made_to_order: 0 });
+		return { name: "SINV-11", customer: "MC-CUST-2980", customer_name: "Southern Woods", shipping_address_name: "ADDR-FARM",
+			pos_delivery_date: "2026-11-19", pos_delivery_miles: 42, pos_delivery_miles_source: "manual", delivery_item_code: "MC-ITEM-DEL",
+			items: [line("FEED-50", 32, 18, "Bag", 1), line("MC-ITEM-DEL", 42, 2.5, "Mile", 0)], ...overrides };
+	}
+	const DELIVERY_FACTS = ["shipping_address_name", "pos_delivery_date", "pos_delivery_miles", "pos_delivery_miles_source", "xpos_delivery"] as const;
+	const facts = (sale: object) => DELIVERY_FACTS.map((key) => (sale as Record<string, unknown>)[key]);
+
+	it("reopened with its delivery line, it is still that delivery: address, day and miles (MuleCity-1qz5)", async () => {
+		state.call.mockResolvedValue(parkedDelivery());
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-11");
+		expect(cart.activeDelivery).toMatchObject({ address: { name: "ADDR-FARM" }, miles: 42, milesSource: "manual" });
+		expect(facts(cart.getInvoiceData("Till", "SHIFT-1"))).toEqual(["ADDR-FARM", "2026-11-19", 42, "manual", undefined]);
+	});
+
+	it("reopened, then its delivery line removed: a pickup, with no address, day or miles (Bill 2026-11-17, ACC-SINV-52990)", async () => {
+		state.call.mockResolvedValue(parkedDelivery());
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-11");
+		cart.removeItem(cart.items.findIndex((i) => i.item_code === "MC-ITEM-DEL"));
+		expect(cart.activeDelivery).toBeNull();
+		const sale = cart.getInvoiceData("Till", "SHIFT-1");
+		expect(sale.name).toBe("SINV-11");
+		expect(facts(sale)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+	});
+
+	it("reopened, another address can still be chosen, and removing that line too makes it a pickup", async () => {
+		state.call.mockResolvedValue(parkedDelivery());
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-11");
+		const quote = quoteOffline(policy, null, barn, 1600);
+		cart.setDelivery(policy, barn, quote, quote.amount!);
+		expect(deliveryLines(cart)).toHaveLength(1);
+		expect(facts(cart.getInvoiceData("Till", "SHIFT-1")).slice(0, 4)).toEqual(["ADDR-BARN", "2026-11-19", 17.4, "address"]);
+		cart.removeItem(cart.items.findIndex((i) => i.item_code === "MC-ITEM-DEL"));
+		expect(facts(cart.getInvoiceData("Till", "SHIFT-1"))).toEqual([undefined, undefined, undefined, undefined, undefined]);
+	});
+
+	it("a parked pickup whose address ERPNext filled in from the customer reopens as a pickup", async () => {
+		const parked = parkedDelivery({ pos_delivery_date: null, pos_delivery_miles: 0, pos_delivery_miles_source: null });
+		state.call.mockResolvedValue({ ...parked, items: parked.items.slice(0, 1) });
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-11");
+		expect(cart.activeDelivery).toBeNull();
+		expect(cart.getInvoiceData("Till", "SHIFT-1").shipping_address_name).toBeUndefined();
+	});
+
+	it("a past sale put back in the cart (Repeat) is not stock-checked for its delivery charge or custom mix either (MuleCity-2x8r.13)", async () => {
+		const { usePosStore } = await import("@/stores/posStore");
+		vi.mocked(usePosStore).mockReturnValue({ taxes: [], taxInclusiveMode: false, currency: "USD", tenderModeFor: vi.fn(),
+			defaultCustomer: "Walk-In", warehouse: "Main", profileName: "Till", blockSaleBeyondAvailableQty: true,
+			stockSettings: { allow_negative_stock: false } } as any);
+		state.call.mockImplementation(async (method: string, args: Record<string, string>) =>
+			method === "xpos.api.items.get_stock_availability"
+				? JSON.parse(args.items).map((item_code: string) => ({ item_code, actual_qty: item_code === "FEED-50" ? 90 : 0 })) : null);
+		const line = (item_code: string, is_stock_item?: number, is_made_to_order?: number) =>
+			({ item_code, item_name: item_code, qty: 2, rate: 5, uom: "Nos", is_stock_item, is_made_to_order });
+		const purchase = { customer: "MC-CUST-2980", customer_name: "Southern Woods",
+			items: [line("FEED-50", 1, 0), line("MC-ITEM-DEL", 0, 0), line("MIX-1", 1, 1)] };
+		for (const load of ["loadFromInvoice", "addFromInvoice"] as const) {
+			setActivePinia(createPinia());
+			const cart = useCartStore();
+			cart[load](purchase as never);
+			expect(await cart.revalidateStock(), load).toEqual({ valid: true, messages: [] });
+		}
+		// Negative: feed that really is short is still refused.
+		const cart = useCartStore();
+		cart.loadFromInvoice({ ...purchase, items: [{ ...line("FEED-50", 1, 0), qty: 91 }] } as never);
+		expect((await cart.revalidateStock()).valid).toBe(false);
+	});
+
+	it("reopened, its delivery charge and custom mix are not stock-checked at Pay (Bill 2026-11-17, MuleCity-b1xl)", async () => {
+		// Bill parked a sale (feed, a custom mix, a delivery), reopened it, and Pay said
+		// "Only 0 ... of Delivery Charge available": the reopened lines had lost their stock kind.
+		const { usePosStore } = await import("@/stores/posStore");
+		vi.mocked(usePosStore).mockReturnValue({ taxes: [], taxInclusiveMode: false, currency: "USD", tenderModeFor: vi.fn(),
+			defaultCustomer: "Walk-In", warehouse: "Main", profileName: "Till", blockSaleBeyondAvailableQty: true,
+			stockSettings: { allow_negative_stock: false } } as any);
+		const line = (item_code: string, flags: Record<string, number>) => ({ item_code, item_name: item_code, qty: 2, rate: 5,
+			price_list_rate: 5, amount: 10, uom: "Nos", discount_percentage: 0, discount_amount: 0, description: item_code, ...flags });
+		state.call.mockImplementation(async (method: string, args: Record<string, string>) => {
+			if (method === "xpos.api.invoices.get_invoice_details") return { name: "SINV-10", customer: "MC-CUST-2980",
+				customer_name: "Southern Woods", items: [line("FEED-50", { is_stock_item: 1, is_made_to_order: 0 }),
+				line("MC-ITEM-DEL", { is_stock_item: 0, is_made_to_order: 0 }), line("MIX-1", { is_stock_item: 1, is_made_to_order: 1 })] };
+			if (method === "xpos.api.items.get_stock_availability")
+				return JSON.parse(args.items).map((item_code: string) => ({ item_code, actual_qty: item_code === "FEED-50" ? 90 : 0 }));
+			return null;
+		});
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-10");
+		expect(cart.items.map((i: any) => [i.item_code, Number(i.is_stock_item), Number(i.is_made_to_order)])).toEqual([
+			["FEED-50", 1, 0], ["MC-ITEM-DEL", 0, 0], ["MIX-1", 1, 1],
+		]);
+		const check = await cart.revalidateStock();
+		expect(check).toEqual({ valid: true, messages: [] });
+		const asked = state.call.mock.calls.filter(([method]) => method === "xpos.api.items.get_stock_availability");
+		expect(asked.map(([, args]) => JSON.parse(args.items))).toEqual([["FEED-50"]]);
 	});
 });
 

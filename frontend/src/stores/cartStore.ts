@@ -2394,7 +2394,10 @@ export const useCartStore = defineStore("cart", () => {
 						serial_no: item.serial_no || "",
 						batch_no: item.batch_no || "",
 						actual_qty: actualQty,
+						// The line's stock kind (server: get_invoice_details), so Pay's stock check
+						// skips a delivery charge and a made-to-order mix as on a fresh cart (MuleCity-b1xl).
 						is_stock_item: item.is_stock_item,
+						is_made_to_order: item.is_made_to_order,
 						has_serial_no: item.has_serial_no || false,
 						has_batch_no: item.has_batch_no || false,
 						conversion_factor: item.conversion_factor || 1,
@@ -2419,6 +2422,9 @@ export const useCartStore = defineStore("cart", () => {
 				deliveryMilesSource.value = miles
 					? (result.pos_delivery_miles_source as DeliveryMilesSource) || "address"
 					: null;
+				// The delivery lives as long as its line: removed (or never there, an address
+				// ERPNext filled in from the customer), the sale is a pickup (MuleCity-1qz5).
+				deliveryItemCode.value = result.delivery_item_code || "";
 			}
 
 			if (result.additional_discount_percentage) {
@@ -2475,6 +2481,8 @@ export const useCartStore = defineStore("cart", () => {
 		discount_amount?: number;
 		serial_no?: string;
 		batch_no?: string;
+		is_stock_item?: number | boolean;
+		is_made_to_order?: number | boolean;
 	};
 
 	function pushInvoiceLines(lines: InvoiceLine[]): void {
@@ -2496,6 +2504,9 @@ export const useCartStore = defineStore("cart", () => {
 				serial_no: item.serial_no || "",
 				batch_no: item.batch_no || "",
 				actual_qty: (item as any).actual_qty || 0,
+				// As on a reopened draft: Pay's stock check skips a delivery charge and a mix (MuleCity-2x8r.13).
+				is_stock_item: item.is_stock_item,
+				is_made_to_order: item.is_made_to_order,
 				has_serial_no: false,
 				has_batch_no: false,
 				conversion_factor: (item as any).conversion_factor || 1,
