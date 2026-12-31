@@ -11,9 +11,14 @@ from frappe.utils import cint, flt, getdate, now_datetime, nowdate
 from frappe.utils.background_jobs import enqueue
 
 from xpos.api import site_hooks
-from xpos.api.delivery import note_typed_miles, refuse_walk_in_delivery, resolve_new_shipping_address
+from xpos.api.delivery import (
+	delivery_item_code,
+	note_typed_miles,
+	refuse_walk_in_delivery,
+	resolve_new_shipping_address,
+)
 from xpos.api.exchange import get_currency_precision
-from xpos.api.items import made_to_order_items, selling_price
+from xpos.api.items import get_stock_qty, made_to_order_items, selling_price
 from xpos.api.profiles import resolve_pos_profile, user_may_use_profile
 from xpos.api.tender import build_change_legs, build_tender_legs, invoice_currency_of
 from xpos.api.utilities import can_recall_other_shift_tabs, get_invoice_type, is_pos_cashier
@@ -136,10 +141,16 @@ def apply_delivery_facts(invoice_doc, data: dict):
 	Address. They travel in the sale's data, so an offline sale keeps them.
 	A walk-in or customer-less sale carrying a delivery is refused first
 	(Bill 2026-10-01 22:52, ``delivery.refuse_walk_in_delivery``).
+	A draft that was a delivery and comes back without one (its line was removed)
+	is a pickup: it loses its day, miles and address (MuleCity-1qz5). A draft with
+	only an address keeps it: ERPNext fills that in from the customer.
 	"""
 	refuse_walk_in_delivery(data)
-	if data.get("pos_delivery_date"):
-		invoice_doc.pos_delivery_date = data["pos_delivery_date"]
+	was_delivery = bool(invoice_doc.get("pos_delivery_date")) or flt(invoice_doc.get("pos_delivery_miles")) > 0
+	invoice_doc.pos_delivery_date = data.get("pos_delivery_date") or None
+	if was_delivery and not data.get("shipping_address_name") and not data.get("pos_delivery_date"):
+		invoice_doc.shipping_address_name = None
+		invoice_doc.shipping_address = None
 	if data.get("shipping_address_name"):
 		invoice_doc.shipping_address_name = data["shipping_address_name"]
 		from frappe.contacts.doctype.address.address import get_address_display
@@ -849,7 +860,6 @@ def _build_invoice_doc(data: dict, local_id: str | None = None, keep_zero_modes=
 		invoice_doc.apply_discount_on = discount_applies_on(data, pos)
 
 	invoice_doc.pos_notes = data.get("pos_notes", "")
-	invoice_doc.pos_delivery_date = data.get("pos_delivery_date", None) or None
 	# Where a quoted delivery goes, its day and miles (xpos.api.delivery, MuleCity-6nb1, qajl).
 	apply_delivery_facts(invoice_doc, data)
 
@@ -1838,22 +1848,34 @@ def get_invoices(
 	)
 
 
+def _stock_kinds(item_codes: list, pos_profile: str | None):
+	"""``kind(item_code)`` -> ``{is_stock_item, is_made_to_order}``, as the item list gives them.
+
+	A saved sale put back in the cart needs them on each line, so Pay's stock
+	check skips a service line (a delivery charge) and a made-to-order one as on
+	a fresh cart (MuleCity-b1xl, Bill 2026-11-17: "it seems to be expecting an
+	inventory of deliveries").
+	"""
+	codes = sorted({code for code in item_codes if code})
+	stock_items = (
+		set(frappe.get_all("Item", filters={"name": ["in", codes], "is_stock_item": 1}, pluck="name"))
+		if codes
+		else set()
+	)
+	made_to_order = made_to_order_items(pos_profile)
+	return lambda code: {
+		"is_stock_item": int(code in stock_items),
+		"is_made_to_order": int(code in made_to_order),
+	}
+
+
 @frappe.whitelist()
 def get_invoice_details(invoice_name: str, doctype: str = ""):
 	"""Get full invoice details including items and payments."""
 	if not doctype:
 		doctype = _detect_invoice_doctype(invoice_name)
 	doc = get_pos_invoice(doctype, invoice_name)
-	# Each line's stock kind, as the item list gives it, so a reopened draft's
-	# stock check skips a service line (a delivery charge) and a made-to-order
-	# one as a fresh cart does (MuleCity-b1xl, Bill 2026-11-17).
-	codes = sorted({i.item_code for i in doc.items if i.item_code})
-	stock_items = (
-		set(frappe.get_all("Item", filters={"name": ["in", codes], "is_stock_item": 1}, pluck="name"))
-		if codes
-		else set()
-	)
-	made_to_order = made_to_order_items(doc.get("pos_profile"))
+	stock_kind = _stock_kinds([i.item_code for i in doc.items], doc.get("pos_profile"))
 
 	return {
 		"name": doc.name,
@@ -1917,12 +1939,13 @@ def get_invoice_details(invoice_name: str, doctype: str = ""):
 				"serial_no": getattr(i, "serial_no", None),
 				"batch_no": getattr(i, "batch_no", None),
 				"description": i.description,
-				"is_stock_item": int(i.item_code in stock_items),
-				"is_made_to_order": int(i.item_code in made_to_order),
+				**stock_kind(i.item_code),
 			}
 			for i in doc.items
 		],
 		# A parked delivery keeps where it goes, its day and its miles (MuleCity-6nb1, qajl).
+		# Its line's item: with that line gone, the sale is no longer a delivery (MuleCity-1qz5).
+		"delivery_item_code": delivery_item_code(),
 		"shipping_address_name": doc.get("shipping_address_name"),
 		"pos_delivery_date": str(doc.get("pos_delivery_date") or "") or None,
 		"pos_delivery_miles": doc.get("pos_delivery_miles"),
@@ -2514,9 +2537,12 @@ def get_invoice_for_repeat(invoice_name: str, pos_profile: str = "", doctype: st
 	doc = get_pos_invoice(doctype, invoice_name)
 	doc.check_permission("read")
 
-	price_list = None
+	price_list = warehouse = None
 	if pos_profile:
-		price_list = frappe.db.get_value("POS Profile", pos_profile, "selling_price_list")
+		profile = frappe.db.get_value(
+			"POS Profile", pos_profile, ["selling_price_list", "warehouse"], as_dict=True
+		) or frappe._dict()
+		price_list, warehouse = profile.selling_price_list, profile.warehouse
 
 	lines = site_hooks.repeat_lines(doc, price_list) or [
 		{
@@ -2537,8 +2563,13 @@ def get_invoice_for_repeat(invoice_name: str, pos_profile: str = "", doctype: st
 		if item.item_code and not getattr(item, "is_offer", False)
 	]
 
+	stock_kind = _stock_kinds([line["item_code"] for line in lines], pos_profile)
 	items = []
 	for item_data in lines:
+		item_data.update(stock_kind(item_data["item_code"]))
+		if item_data["is_made_to_order"] and warehouse:
+			# The bags already made: the till orders only what the mill still has to make.
+			item_data["actual_qty"] = get_stock_qty(item_data["item_code"], warehouse)
 		if price_list:
 			current_rate = selling_price(
 				item_data["item_code"],

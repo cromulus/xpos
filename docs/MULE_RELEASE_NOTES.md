@@ -1,5 +1,30 @@
 # Mule City XPOS release notes
 
+## Next Mule City release (contains mc72; version set when it is tagged)
+
+mc72 + `lane/delivery-bugs`. The tags mc73 to mc76 already exist (Gaston
+Sealey's releases on `mule-bill-preview`), so this is not mc73.
+
+- **A saved sale with a delivery charge or a custom mix can be paid**
+  (MuleCity-b1xl). A reopened draft lost each line's stock kind, so Pay said
+  "Only 0 ... of Delivery Charge available". `get_invoice_details` now sends
+  `is_stock_item` and `is_made_to_order`, and the cart keeps them; a reopened
+  mix is an order line again. **Repeat** had the same fault and the same fix
+  (`get_invoice_for_repeat`, MuleCity-2x8r.13).
+- **Taking the delivery line off a reopened draft makes it a pickup**
+  (MuleCity-1qz5). The draft names the site's delivery item
+  (`delivery_item_code`), so the till drops the address, day and miles with the
+  line, and the server clears them from the saved draft. Before, a pickup posted
+  as a counter delivery with its own Delivery Note. A draft that keeps its line
+  stays a delivery with its address, day and miles.
+- **Offline, delivery is priced and worded as the site does** (MuleCity-w306,
+  pfcz). The till reads `minimum_charge` ($30) and `per_mile_minimum` ($5), not
+  the retired `local_charge`: a customer's own rate a mile is no longer raised
+  to $30 offline, and a short trip reads "2.7 mi, $30 minimum". A policy cached
+  before the site sent the minimums still prices by its own rule.
+- The site needs no change. Once every till runs this release it can stop
+  sending `local_miles` / `local_charge` (`xpos_delivery_policy`).
+
 ## mule-v2.10.1-mc72 (contains mc71)
 
 mc71 + `lane/store-copy-every-tender` (MuleCity-kqqk). Pinned by mulecity-full

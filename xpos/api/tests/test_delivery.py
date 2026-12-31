@@ -12,7 +12,7 @@ import frappe
 
 from xpos.api import delivery
 
-POLICY = {"rate_per_mile": 5.0, "local_miles": 5.0, "local_charge": 5.0,
+POLICY = {"rate_per_mile": 5.0, "minimum_charge": 30.0, "per_mile_minimum": 5.0,
 	"bands": [{"min_lb": 0.0, "pct": 25.0}], "item_code": "DEL"}
 
 
@@ -330,10 +330,10 @@ class TestTheSaleKeepsItsDeliveryFacts(unittest.TestCase):
 	"""Bill 2026-10-01 (MuleCity-qajl): the address, day and miles are stored on
 	the sale as they were at the till; prints never read today's Address."""
 
-	def apply(self, data):
+	def apply(self, data, draft=None):
 		from xpos.api import invoices
 
-		doc = frappe._dict()
+		doc = frappe._dict(draft or {})
 		# A named customer's sale (a walk-in's is refused: TestNoDeliveryForWalkIns).
 		with patch("frappe.contacts.doctype.address.address.get_address_display", return_value="12 Mill Rd<br>Angier") as display, \
 				patch.object(invoices, "refuse_walk_in_delivery"):
@@ -359,6 +359,36 @@ class TestTheSaleKeepsItsDeliveryFacts(unittest.TestCase):
 		self.assertNotIn("shipping_address_name", doc)
 		doc, _ = self.apply({"pos_delivery_miles": 12, "pos_delivery_miles_source": "routes"})
 		self.assertEqual((doc.pos_delivery_miles, doc.pos_delivery_miles_source), (12, None))
+
+	PARKED = {"shipping_address_name": "ADDR-BARN", "shipping_address": "12 Mill Rd<br>Angier",
+		"pos_delivery_date": "2026-10-03", "pos_delivery_miles": 17.4, "pos_delivery_miles_source": "address"}
+
+	def test_a_reopened_delivery_whose_line_was_removed_keeps_no_delivery_facts(self):
+		"""ACC-SINV-52990 (Bill 2026-11-17, MuleCity-1qz5): saved again or paid, it is a pickup."""
+		doc, display = self.apply({"items": [{"item_code": "FEED"}]}, draft=self.PARKED)
+		display.assert_not_called()
+		self.assertEqual({key: doc[key] for key in self.PARKED}, dict.fromkeys(self.PARKED))
+
+	def test_a_reopened_delivery_with_no_known_miles_is_cleared_by_its_day(self):
+		draft = {**self.PARKED, "pos_delivery_miles": 0, "pos_delivery_miles_source": None}
+		doc, _ = self.apply({}, draft=draft)
+		self.assertEqual((doc.shipping_address_name, doc.shipping_address, doc.pos_delivery_date), (None, None, None))
+
+	def test_a_reopened_delivery_sent_again_keeps_its_facts(self):
+		data = {key: self.PARKED[key] for key in self.PARKED if key != "shipping_address"}
+		doc, _ = self.apply(data, draft=self.PARKED)
+		self.assertEqual({key: doc[key] for key in self.PARKED}, self.PARKED)
+
+	def test_negative_a_flat_delivery_charge_sale_keeps_its_day_and_address(self):
+		"""XPOS's own Delivery Charges picker sends a day and no address: still a delivery."""
+		doc, _ = self.apply({"pos_delivery_charges": "Local", "pos_delivery_date": "2026-10-03"}, draft=self.PARKED)
+		self.assertEqual((doc.shipping_address_name, doc.shipping_address, doc.pos_delivery_date),
+			("ADDR-BARN", "12 Mill Rd<br>Angier", "2026-10-03"))
+
+	def test_negative_a_pickup_draft_keeps_the_address_erpnext_filled_in(self):
+		draft = {"shipping_address_name": "ADDR-HOME", "shipping_address": "1 Main St"}
+		doc, _ = self.apply({}, draft=draft)
+		self.assertEqual((doc.shipping_address_name, doc.shipping_address), ("ADDR-HOME", "1 Main St"))
 
 	def test_the_fields_exist_on_sales_and_pos_invoices(self):
 		import json

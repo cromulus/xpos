@@ -613,6 +613,81 @@ describe("a parked delivery sale", () => {
 		expect(sale.items[0]).toMatchObject({ item_code: "MC-ITEM-DEL", rate: 105, description: "42 mi, band 2 (1,600 lb)" });
 	});
 
+	/** A delivery of feed to the farm, parked with its day and miles, as the site answers it. */
+	function parkedDelivery(overrides: Record<string, unknown> = {}) {
+		const line = (item_code: string, qty: number, rate: number, uom: string, is_stock_item: number) => ({ item_code, item_name: item_code, qty, rate,
+			price_list_rate: rate, amount: qty * rate, uom, discount_percentage: 0, discount_amount: 0, description: item_code, is_stock_item, is_made_to_order: 0 });
+		return { name: "SINV-11", customer: "MC-CUST-2980", customer_name: "Southern Woods", shipping_address_name: "ADDR-FARM",
+			pos_delivery_date: "2026-11-19", pos_delivery_miles: 42, pos_delivery_miles_source: "manual", delivery_item_code: "MC-ITEM-DEL",
+			items: [line("FEED-50", 32, 18, "Bag", 1), line("MC-ITEM-DEL", 42, 2.5, "Mile", 0)], ...overrides };
+	}
+	const DELIVERY_FACTS = ["shipping_address_name", "pos_delivery_date", "pos_delivery_miles", "pos_delivery_miles_source", "xpos_delivery"] as const;
+	const facts = (sale: object) => DELIVERY_FACTS.map((key) => (sale as Record<string, unknown>)[key]);
+
+	it("reopened with its delivery line, it is still that delivery: address, day and miles (MuleCity-1qz5)", async () => {
+		state.call.mockResolvedValue(parkedDelivery());
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-11");
+		expect(cart.activeDelivery).toMatchObject({ address: { name: "ADDR-FARM" }, miles: 42, milesSource: "manual" });
+		expect(facts(cart.getInvoiceData("Till", "SHIFT-1"))).toEqual(["ADDR-FARM", "2026-11-19", 42, "manual", undefined]);
+	});
+
+	it("reopened, then its delivery line removed: a pickup, with no address, day or miles (Bill 2026-11-17, ACC-SINV-52990)", async () => {
+		state.call.mockResolvedValue(parkedDelivery());
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-11");
+		cart.removeItem(cart.items.findIndex((i) => i.item_code === "MC-ITEM-DEL"));
+		expect(cart.activeDelivery).toBeNull();
+		const sale = cart.getInvoiceData("Till", "SHIFT-1");
+		expect(sale.name).toBe("SINV-11");
+		expect(facts(sale)).toEqual([undefined, undefined, undefined, undefined, undefined]);
+	});
+
+	it("reopened, another address can still be chosen, and removing that line too makes it a pickup", async () => {
+		state.call.mockResolvedValue(parkedDelivery());
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-11");
+		const quote = quoteOffline(policy, null, barn, 1600);
+		cart.setDelivery(policy, barn, quote, quote.amount!);
+		expect(deliveryLines(cart)).toHaveLength(1);
+		expect(facts(cart.getInvoiceData("Till", "SHIFT-1")).slice(0, 4)).toEqual(["ADDR-BARN", "2026-11-19", 17.4, "address"]);
+		cart.removeItem(cart.items.findIndex((i) => i.item_code === "MC-ITEM-DEL"));
+		expect(facts(cart.getInvoiceData("Till", "SHIFT-1"))).toEqual([undefined, undefined, undefined, undefined, undefined]);
+	});
+
+	it("a parked pickup whose address ERPNext filled in from the customer reopens as a pickup", async () => {
+		const parked = parkedDelivery({ pos_delivery_date: null, pos_delivery_miles: 0, pos_delivery_miles_source: null });
+		state.call.mockResolvedValue({ ...parked, items: parked.items.slice(0, 1) });
+		const cart = useCartStore();
+		await cart.loadDraftInvoice("SINV-11");
+		expect(cart.activeDelivery).toBeNull();
+		expect(cart.getInvoiceData("Till", "SHIFT-1").shipping_address_name).toBeUndefined();
+	});
+
+	it("a past sale put back in the cart (Repeat) is not stock-checked for its delivery charge or custom mix either (MuleCity-2x8r.13)", async () => {
+		const { usePosStore } = await import("@/stores/posStore");
+		vi.mocked(usePosStore).mockReturnValue({ taxes: [], taxInclusiveMode: false, currency: "USD", tenderModeFor: vi.fn(),
+			defaultCustomer: "Walk-In", warehouse: "Main", profileName: "Till", blockSaleBeyondAvailableQty: true,
+			stockSettings: { allow_negative_stock: false } } as any);
+		state.call.mockImplementation(async (method: string, args: Record<string, string>) =>
+			method === "xpos.api.items.get_stock_availability"
+				? JSON.parse(args.items).map((item_code: string) => ({ item_code, actual_qty: item_code === "FEED-50" ? 90 : 0 })) : null);
+		const line = (item_code: string, is_stock_item?: number, is_made_to_order?: number) =>
+			({ item_code, item_name: item_code, qty: 2, rate: 5, uom: "Nos", is_stock_item, is_made_to_order });
+		const purchase = { customer: "MC-CUST-2980", customer_name: "Southern Woods",
+			items: [line("FEED-50", 1, 0), line("MC-ITEM-DEL", 0, 0), line("MIX-1", 1, 1)] };
+		for (const load of ["loadFromInvoice", "addFromInvoice"] as const) {
+			setActivePinia(createPinia());
+			const cart = useCartStore();
+			cart[load](purchase as never);
+			expect(await cart.revalidateStock(), load).toEqual({ valid: true, messages: [] });
+		}
+		// Negative: feed that really is short is still refused.
+		const cart = useCartStore();
+		cart.loadFromInvoice({ ...purchase, items: [{ ...line("FEED-50", 1, 0), qty: 91 }] } as never);
+		expect((await cart.revalidateStock()).valid).toBe(false);
+	});
+
 	it("reopened, its delivery charge and custom mix are not stock-checked at Pay (Bill 2026-11-17, MuleCity-b1xl)", async () => {
 		// Bill parked a sale (feed, a custom mix, a delivery), reopened it, and Pay said
 		// "Only 0 ... of Delivery Charge available": the reopened lines had lost their stock kind.
